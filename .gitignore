@@ -5,3 +5,6 @@ client/founderhub/dist/
 __pycache__/
 *.pyc
 .vscode/
+/backups/
+/client/founderhub/.env
+/client/to_do_list

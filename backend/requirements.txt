@@ -1,10 +1,14 @@
- fastapi
-uvicorn[standard]
-sqlalchemy
-psycopg2-binary
-pydantic
-pydantic-settings
-python-multipart
-pillow
-pytesseract
-groq
+ fastapi==0.141.1
+ uvicorn[standard]==0.52.4
+ sqlalchemy==2.0.52
+ psycopg2-binary==2.9.12
+ pydantic==2.13.4
+ pydantic-settings==2.15.0
+ python-multipart==0.0.32
+ pillow==12.3.0
+ pytesseract==0.3.13
+ groq==1.6.0
+ google-cloud-bigquery==3.47.0
+ PyJWT==2.10.1
+ pwdlib[argon2]==0.3.0
+ email-validator==2.3.0

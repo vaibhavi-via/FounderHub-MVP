@@ -9,18 +9,92 @@ import {
   Upload,
   Plus,
   CheckCircle,
-  ArrowRight
+  ArrowRight,
+  Microscope
 } from 'lucide-react';
+import { API, apiFetch } from './api';
+import AuthPage from './AuthPage';
+import Community from './Community';
+import PatentIntelligence from './PatentIntelligence';
 import './styles.css';
+import './feedback.css';
 
-const API = import.meta.env.VITE_API_BASE_URL;
+async function readResponse(response) {
+  if (response.status === 204) {
+    if (!response.ok) {
+      throw new Error(`Request failed (HTTP ${response.status}).`);
+    }
+    return null;
+  }
+
+  let payload;
+
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error(`Server returned an invalid response (HTTP ${response.status}).`);
+  }
+
+  if (!response.ok) {
+    const detail = payload?.detail;
+    const message = typeof detail === 'string'
+      ? detail
+      : Array.isArray(detail)
+        ? detail.map(item => {
+            const field = Array.isArray(item.loc)
+              ? item.loc.filter(part => part !== 'body').join('.')
+              : '';
+            return `${field ? `${field}: ` : ''}${item.msg || 'Invalid value.'}`;
+          }).join(' ')
+        : `Request failed (HTTP ${response.status}).`;
+    throw new Error(message);
+  }
+
+  return payload;
+}
+
+function isValidAnalysis(value) {
+  return value !== null
+    && typeof value === 'object'
+    && Number.isFinite(value.overall_score)
+    && [
+      'problem_strength',
+      'market_potential',
+      'competition',
+      'differentiation',
+      'feasibility'
+    ].every(key => Number.isFinite(value[key]))
+    && typeof value.summary === 'string'
+    && ['strengths', 'risks', 'next_actions'].every(
+      key => Array.isArray(value[key])
+        && value[key].every(item => typeof item === 'string')
+    );
+}
+
+function startupFormFromRecord(record) {
+  return {
+    name: record.name || '',
+    tagline: record.tagline || '',
+    industry: record.industry || '',
+    stage: record.stage || 'Idea',
+    problem: record.problem || '',
+    solution: record.solution || '',
+    target_customer: record.target_customer || '',
+    business_model: record.business_model || '',
+    usp: record.usp || '',
+    website: record.website || '',
+    is_public: record.is_public === true
+  };
+}
 
 const nav = [
   ['Dashboard', Rocket],
   ['AI Validation', Brain],
+  ['Patent Intelligence', Microscope],
   ['Roadmap', ArrowRight],
   ['Experiments', FlaskConical],
   ['Founder Experiences', Users],
+  ['Community', Users],
   ['Documentation', BookOpen],
   ['OCR Documents', Upload]
 ];
@@ -80,7 +154,7 @@ function Analysis({ a }) {
   );
 }
 
-function App() {
+function Workspace({ user, onUserChange, onLogout }) {
   const [active, setActive] = useState('Dashboard');
 
   const [idea, setIdea] = useState(
@@ -89,64 +163,493 @@ function App() {
 
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [analysisError, setAnalysisError] = useState('');
+  const [analysisMode, setAnalysisMode] = useState('unconfigured');
+  const [analysisHistory, setAnalysisHistory] = useState([]);
+  const [analysisHistoryError, setAnalysisHistoryError] = useState('');
 
   const [experiences, setExperiences] = useState([]);
+  const [experiencesLoading, setExperiencesLoading] = useState(true);
+  const [experiencesError, setExperiencesError] = useState('');
   const [docs, setDocs] = useState([]);
+  const [docsLoading, setDocsLoading] = useState(true);
+  const [docsError, setDocsError] = useState('');
+  const [savingStartup, setSavingStartup] = useState(false);
+  const [startupMessage, setStartupMessage] = useState(null);
+  const [startups, setStartups] = useState([]);
+  const [startupsLoading, setStartupsLoading] = useState(true);
+  const [startupsError, setStartupsError] = useState('');
+  const [selectedStartupId, setSelectedStartupId] = useState('');
+
+  const [roadmapTasks, setRoadmapTasks] = useState([]);
+  const [roadmapLoading, setRoadmapLoading] = useState(false);
+  const [roadmapError, setRoadmapError] = useState('');
+  const [experiments, setExperiments] = useState([]);
+  const [experimentsLoading, setExperimentsLoading] = useState(false);
+  const [experimentsError, setExperimentsError] = useState('');
+  const [savingExperiment, setSavingExperiment] = useState(false);
+  const [experimentMessage, setExperimentMessage] = useState(null);
+  const [experimentForm, setExperimentForm] = useState({
+    hypothesis: '',
+    experiment: '',
+    result: '',
+    learning: '',
+    next_action: '',
+    is_public: false
+  });
+  const [ocrDocuments, setOcrDocuments] = useState([]);
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [ocrError, setOcrError] = useState('');
+  const [ocrText, setOcrText] = useState('');
 
   const [startup, setStartup] = useState({
-    name: 'My Startup',
+    name: '',
+    tagline: '',
     industry: 'EdTech',
     stage: 'Idea',
     problem: '',
     solution: '',
-    target_customer: ''
+    target_customer: '',
+    business_model: '',
+    usp: '',
+    website: '',
+    is_public: false
   });
 
   useEffect(() => {
-    fetch(API + '/api/experiences')
-      .then(r => r.json())
-      .then(setExperiences)
-      .catch(() => {});
+    let cancelled = false;
 
-    fetch(API + '/api/documents')
-      .then(r => r.json())
-      .then(setDocs)
-      .catch(() => {});
+    async function loadExperiences() {
+      try {
+        const response = await apiFetch(`${API}/api/experiences`);
+        const data = await readResponse(response);
+        if (!Array.isArray(data)) {
+          throw new Error('The experiences endpoint returned an unexpected response.');
+        }
+        if (!cancelled) setExperiences(data);
+      } catch (error) {
+        if (!cancelled) {
+          setExperiencesError(error.message || 'Could not load founder experiences.');
+        }
+      } finally {
+        if (!cancelled) setExperiencesLoading(false);
+      }
+    }
+
+    async function loadDocuments() {
+      try {
+        const response = await apiFetch(`${API}/api/documents`);
+        const data = await readResponse(response);
+        if (!Array.isArray(data)) {
+          throw new Error('The documents endpoint returned an unexpected response.');
+        }
+        if (!cancelled) setDocs(data);
+      } catch (error) {
+        if (!cancelled) {
+          setDocsError(error.message || 'Could not load documentation guides.');
+        }
+      } finally {
+        if (!cancelled) setDocsLoading(false);
+      }
+    }
+
+    loadExperiences();
+    loadDocuments();
+    apiFetch(`${API}/api/ai/status`)
+      .then(readResponse)
+      .then(data => {
+        if (!cancelled) setAnalysisMode(data.mode);
+      })
+      .catch(error => {
+        if (!cancelled) setAnalysisError(error.message || 'Could not load AI status.');
+      });
+
+    async function loadStartups() {
+      try {
+        const response = await apiFetch(`${API}/api/startups`);
+        const data = await readResponse(response);
+        if (!Array.isArray(data)) {
+          throw new Error('The startups endpoint returned an unexpected response.');
+        }
+        if (!cancelled) {
+          setStartups(data);
+          if (data.length > 0) {
+            setSelectedStartupId(data[0].id);
+            setStartup(startupFormFromRecord(data[0]));
+          }
+        }
+      } catch (error) {
+        if (!cancelled) setStartupsError(error.message || 'Could not load startups.');
+      } finally {
+        if (!cancelled) setStartupsLoading(false);
+      }
+    }
+
+    loadStartups();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
+  useEffect(() => {
+    if (!selectedStartupId) {
+      setRoadmapTasks([]);
+      setRoadmapLoading(false);
+      setRoadmapError('');
+      setExperiments([]);
+      setExperimentsLoading(false);
+      setExperimentsError('');
+      setAnalysisHistory([]);
+      setAnalysisHistoryError('');
+      setOcrDocuments([]);
+      setOcrError('');
+      return undefined;
+    }
+
+    let cancelled = false;
+    const query = `?startup_id=${encodeURIComponent(selectedStartupId)}`;
+
+    async function loadStartupData(path, setData, setLoading, setError, label) {
+      setLoading(true);
+      setError('');
+      try {
+        const response = await apiFetch(`${API}${path}`);
+        const data = await readResponse(response);
+        if (!Array.isArray(data)) {
+          throw new Error(`The ${label} endpoint returned an unexpected response.`);
+        }
+        if (!cancelled) setData(data);
+      } catch (error) {
+        if (!cancelled) setError(error.message || `Could not load ${label}.`);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+
+    loadStartupData(
+      `/api/roadmap/${selectedStartupId}`,
+      setRoadmapTasks,
+      setRoadmapLoading,
+      setRoadmapError,
+      'roadmap'
+    );
+    loadStartupData(
+      `/api/experiments/${selectedStartupId}`,
+      setExperiments,
+      setExperimentsLoading,
+      setExperimentsError,
+      'experiments'
+    );
+    loadStartupData(
+      `/api/ai/history${query}`,
+      setAnalysisHistory,
+      () => {},
+      setAnalysisHistoryError,
+      'analysis history'
+    );
+    loadStartupData(
+      `/api/documents/uploads${query}`,
+      setOcrDocuments,
+      () => {},
+      setOcrError,
+      'uploaded documents'
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedStartupId]);
+
   async function analyze() {
+    if (!idea.trim()) {
+      setAnalysisError('Enter an idea before requesting an analysis.');
+      setAnalysis(null);
+      return;
+    }
+
     setLoading(true);
+    setAnalysisError('');
+    setAnalysis(null);
 
     try {
-      const r = await fetch(API + '/api/ai/idea-analysis', {
+      const response = await apiFetch(`${API}/api/ai/idea-analysis`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({ idea })
+        body: JSON.stringify({
+          idea: idea.trim(),
+          ...(selectedStartupId ? { startup_id: selectedStartupId } : {})
+        })
       });
-
-      setAnalysis(await r.json());
+      const data = await readResponse(response);
+      if (!isValidAnalysis(data)) {
+        throw new Error('The analysis service returned data in an unexpected format.');
+      }
+      setAnalysis(data);
+      const historyResponse = await apiFetch(
+        `${API}/api/ai/history${selectedStartupId ? `?startup_id=${encodeURIComponent(selectedStartupId)}` : ''}`
+      );
+      setAnalysisHistory(await readResponse(historyResponse));
+    } catch (error) {
+      setAnalysisError(error.message || 'Could not analyze this idea.');
     } finally {
       setLoading(false);
     }
   }
 
   async function saveStartup() {
-    const r = await fetch(API + '/api/startups', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(startup)
-    });
+    if (!startup.name.trim()) {
+      setStartupMessage({ type: 'error', text: 'Enter a startup name before saving.' });
+      return;
+    }
 
-    alert(
-      r.ok
-        ? 'Startup saved to PostgreSQL'
-        : 'Could not save startup'
-    );
+    const website = startup.website.trim();
+    if (website) {
+      try {
+        const parsedWebsite = new URL(website);
+        if (!['http:', 'https:'].includes(parsedWebsite.protocol) || !parsedWebsite.hostname) {
+          throw new Error('invalid website');
+        }
+      } catch {
+        setStartupMessage({
+          type: 'error',
+          text: 'Enter a complete website URL starting with https:// (for example, https://example.com).'
+        });
+        return;
+      }
+    }
+
+    setSavingStartup(true);
+    setStartupMessage(null);
+
+    try {
+      const response = await apiFetch(
+        `${API}/api/startups${selectedStartupId ? `/${selectedStartupId}` : ''}`,
+        {
+        method: selectedStartupId ? 'PUT' : 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ ...startup, name: startup.name.trim() })
+        }
+      );
+      const savedStartup = await readResponse(response);
+      if (!savedStartup || typeof savedStartup.id !== 'string') {
+        throw new Error('The startup service returned an unexpected response.');
+      }
+      setStartups(current => [
+        savedStartup,
+        ...current.filter(item => item.id !== savedStartup.id)
+      ]);
+      setSelectedStartupId(savedStartup.id);
+      setStartup(startupFormFromRecord(savedStartup));
+      if (user.account_type !== 'founder') {
+        onUserChange({ ...user, account_type: 'founder' });
+      }
+      setStartupMessage({
+        type: 'success',
+        text: selectedStartupId ? 'Startup changes saved.' : 'Startup created.'
+      });
+    } catch (error) {
+      setStartupMessage({
+        type: 'error',
+        text: error.message || 'Could not save startup.'
+      });
+    } finally {
+      setSavingStartup(false);
+    }
   }
+
+  function startNewStartup() {
+    setSelectedStartupId('');
+    setAnalysis(null);
+    setAnalysisError('');
+    setStartup({
+      name: '',
+      tagline: '',
+      industry: '',
+      stage: 'Idea',
+      problem: '',
+      solution: '',
+      target_customer: '',
+      business_model: '',
+      usp: '',
+      website: '',
+      is_public: false
+    });
+    setStartupMessage(null);
+  }
+
+  async function deleteStartup() {
+    if (!selectedStartupId || !window.confirm('Delete this startup and its related roadmap, experiments, analyses, and documents?')) {
+      return;
+    }
+
+    setStartupMessage(null);
+    try {
+      const response = await apiFetch(`${API}/api/startups/${selectedStartupId}`, {
+        method: 'DELETE'
+      });
+      await readResponse(response);
+      setAnalysis(null);
+      setAnalysisError('');
+      const remaining = startups.filter(item => item.id !== selectedStartupId);
+      setStartups(remaining);
+      if (remaining.length > 0) {
+        setSelectedStartupId(remaining[0].id);
+        setStartup(startupFormFromRecord(remaining[0]));
+      } else {
+        startNewStartup();
+      }
+      setStartupMessage({ type: 'success', text: 'Startup deleted.' });
+    } catch (error) {
+      setStartupMessage({ type: 'error', text: error.message || 'Could not delete startup.' });
+    }
+  }
+
+  async function toggleRoadmapTask(task) {
+    setRoadmapError('');
+    try {
+      const response = await apiFetch(`${API}/api/roadmap/tasks/${task.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ completed: !task.completed })
+      });
+      const updated = await readResponse(response);
+      setRoadmapTasks(current => current.map(item => item.id === updated.id ? updated : item));
+    } catch (error) {
+      setRoadmapError(error.message || 'Could not update roadmap task.');
+    }
+  }
+
+  async function saveExperiment(event) {
+    event.preventDefault();
+    if (!selectedStartupId) {
+      setExperimentMessage({ type: 'error', text: 'Save or select a startup before adding an experiment.' });
+      return;
+    }
+    if (!experimentForm.hypothesis.trim()) {
+      setExperimentMessage({ type: 'error', text: 'Enter a hypothesis before adding an experiment.' });
+      return;
+    }
+
+    setSavingExperiment(true);
+    setExperimentMessage(null);
+    try {
+      const response = await apiFetch(`${API}/api/experiments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...experimentForm,
+          hypothesis: experimentForm.hypothesis.trim(),
+          startup_id: selectedStartupId
+        })
+      });
+      const created = await readResponse(response);
+      setExperiments(current => [created, ...current]);
+      setExperimentForm({
+        hypothesis: '',
+        experiment: '',
+        result: '',
+        learning: '',
+        next_action: '',
+        is_public: false
+      });
+      setExperimentMessage({ type: 'success', text: 'Experiment saved.' });
+    } catch (error) {
+      setExperimentMessage({
+        type: 'error',
+        text: error.message || 'Could not save experiment.'
+      });
+    } finally {
+      setSavingExperiment(false);
+    }
+  }
+
+  async function updateExperimentStatus(experiment, status) {
+    setExperimentsError('');
+    try {
+      const response = await apiFetch(`${API}/api/experiments/${experiment.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      const updated = await readResponse(response);
+      setExperiments(current => current.map(item => item.id === updated.id ? updated : item));
+    } catch (error) {
+      setExperimentsError(error.message || 'Could not update experiment status.');
+    }
+  }
+
+  async function deleteExperiment(experimentId) {
+    setExperimentsError('');
+    try {
+      const response = await apiFetch(`${API}/api/experiments/${experimentId}`, {
+        method: 'DELETE'
+      });
+      await readResponse(response);
+      setExperiments(current => current.filter(item => item.id !== experimentId));
+    } catch (error) {
+      setExperimentsError(error.message || 'Could not delete experiment.');
+    }
+  }
+
+  async function uploadOcrImage(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setOcrText('');
+    setOcrError('');
+    const supportedTypes = new Set([
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'image/tiff',
+      'image/bmp'
+    ]);
+    if (!supportedTypes.has(file.type)) {
+      setOcrError('Choose a PNG, JPEG, WebP, TIFF, or BMP image.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setOcrError('Image uploads must be 10 MB or smaller.');
+      event.target.value = '';
+      return;
+    }
+    if (!selectedStartupId) {
+      setOcrError('Save or select a startup before uploading a document.');
+      event.target.value = '';
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('startup_id', selectedStartupId);
+    setOcrLoading(true);
+    try {
+      const response = await apiFetch(`${API}/api/ocr/extract`, {
+        method: 'POST',
+        body: formData
+      });
+      const document = await readResponse(response);
+      setOcrDocuments(current => [document, ...current]);
+      setOcrText(document.extracted_text || '');
+      if (document.status !== 'Extracted') {
+        setOcrError('OCR completed, but no text was detected in the image.');
+      }
+    } catch (error) {
+      setOcrError(error.message || 'Could not process this image.');
+    } finally {
+      setOcrLoading(false);
+      event.target.value = '';
+    }
+  }
+
+  const roadmapProgress = roadmapTasks.length
+    ? Math.round(roadmapTasks.filter(task => task.completed).length / roadmapTasks.length * 100)
+    : 0;
 
   return (
     <div className="app">
@@ -166,10 +669,13 @@ function App() {
           <button
             key={x}
             className={active === x ? 'nav active' : 'nav'}
+            aria-label={x}
+            aria-current={active === x ? 'page' : undefined}
+            title={x}
             onClick={() => setActive(x)}
           >
-            <I size={18} />
-            {x}
+            <I size={18} aria-hidden="true" />
+            <span className="nav-label">{x}</span>
           </button>
         ))}
 
@@ -191,13 +697,66 @@ function App() {
             </p>
           </div>
 
-          <button
-            className="primary"
-            onClick={saveStartup}
-          >
-            <Plus size={18} />
-            Save Startup
-          </button>
+          <div className="header-actions">
+            <div className="account-summary">
+              <span>{user.name}</span>
+              <small>{user.account_type === 'founder' ? 'Founder' : 'Community member'}</small>
+            </div>
+            <label className="startup-switcher">
+              <span>Active startup</span>
+              <select
+                value={selectedStartupId}
+                onChange={event => {
+                  const id = event.target.value;
+                  setSelectedStartupId(id);
+                  setAnalysis(null);
+                  setAnalysisError('');
+                  setExperimentMessage(null);
+                  setOcrText('');
+                  const selected = startups.find(item => item.id === id);
+                  setStartup(selected ? startupFormFromRecord(selected) : {
+                    name: '',
+                    tagline: '',
+                    industry: '',
+                    stage: 'Idea',
+                    problem: '',
+                    solution: '',
+                    target_customer: '',
+                    business_model: '',
+                    usp: '',
+                    website: '',
+                    is_public: false
+                  });
+                  setStartupMessage(null);
+                }}
+                disabled={startupsLoading}
+              >
+                <option value="">
+                  {startupsLoading ? 'Loading startups...' : 'New startup draft'}
+                </option>
+                {startups.map(item => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="primary"
+              onClick={saveStartup}
+              disabled={savingStartup}
+            >
+              <Plus size={18} />
+              {savingStartup ? 'Saving...' : selectedStartupId ? 'Save Changes' : 'Create Startup'}
+            </button>
+            <button className="secondary" type="button" onClick={onLogout}>Sign out</button>
+            {startupMessage && (
+              <p
+                className={`feedback ${startupMessage.type}`}
+                role={startupMessage.type === 'error' ? 'alert' : 'status'}
+              >
+                {startupMessage.text}
+              </p>
+            )}
+          </div>
 
         </header>
 
@@ -222,7 +781,7 @@ function App() {
               </div>
 
               <div className="scoreCircle">
-                42%
+                {roadmapProgress}%
                 <small>journey</small>
               </div>
 
@@ -234,6 +793,10 @@ function App() {
                 title="AI Idea Validation"
                 icon={<Brain />}
               >
+                <p className="mode-label">
+                  AI mode: <b>{analysisMode}</b>
+                  {analysisMode === 'unconfigured' && ' — configure Groq or explicitly enable demo mode.'}
+                </p>
                 <textarea
                   value={idea}
                   onChange={e => setIdea(e.target.value)}
@@ -242,11 +805,16 @@ function App() {
                 <button
                   className="primary"
                   onClick={analyze}
+                  disabled={loading}
                 >
                   {loading
                     ? 'Analyzing...'
                     : 'Analyze with AI'}
                 </button>
+
+                {analysisError && (
+                  <p className="feedback error" role="alert">{analysisError}</p>
+                )}
 
                 {analysis && (
                   <Analysis a={analysis} />
@@ -258,6 +826,19 @@ function App() {
                 title="Startup Profile"
                 icon={<Rocket />}
               >
+                {startupsLoading && <p role="status">Loading startups...</p>}
+                {startupsError && <p className="feedback error" role="alert">{startupsError}</p>}
+                <div className="inline-actions">
+                  <button className="secondary" onClick={startNewStartup}>
+                    <Plus size={16} />
+                    New Startup
+                  </button>
+                  {selectedStartupId && (
+                    <button className="danger" onClick={deleteStartup}>
+                      Delete Startup
+                    </button>
+                  )}
+                </div>
                 <input
                   placeholder="Startup name"
                   value={startup.name}
@@ -267,6 +848,12 @@ function App() {
                       name: e.target.value
                     })
                   }
+                />
+
+                <input
+                  placeholder="Tagline"
+                  value={startup.tagline}
+                  onChange={e => setStartup({ ...startup, tagline: e.target.value })}
                 />
 
                 <input
@@ -280,6 +867,15 @@ function App() {
                   }
                 />
 
+                <select
+                  value={startup.stage}
+                  onChange={e => setStartup({ ...startup, stage: e.target.value })}
+                >
+                  {['Idea', 'Validation', 'MVP', 'Early Users', 'Growth'].map(stage => (
+                    <option key={stage} value={stage}>{stage}</option>
+                  ))}
+                </select>
+
                 <textarea
                   placeholder="Problem"
                   value={startup.problem}
@@ -291,11 +887,57 @@ function App() {
                   }
                 />
 
+                <textarea
+                  placeholder="Solution"
+                  value={startup.solution}
+                  onChange={e => setStartup({ ...startup, solution: e.target.value })}
+                />
+
+                <input
+                  placeholder="Target customer"
+                  value={startup.target_customer}
+                  onChange={e => setStartup({ ...startup, target_customer: e.target.value })}
+                />
+
+                <input
+                  placeholder="Business model"
+                  value={startup.business_model}
+                  onChange={e => setStartup({ ...startup, business_model: e.target.value })}
+                />
+
+                <textarea
+                  placeholder="Unique value proposition"
+                  value={startup.usp}
+                  onChange={e => setStartup({ ...startup, usp: e.target.value })}
+                />
+
+                <input
+                  placeholder="Website"
+                  value={startup.website}
+                  onChange={e => setStartup({ ...startup, website: e.target.value })}
+                />
+                <label className="visibility-toggle">
+                  <input
+                    type="checkbox"
+                    checked={startup.is_public}
+                    onChange={event => setStartup({ ...startup, is_public: event.target.checked })}
+                  />
+                  <span>Show on public discovery and allow community feedback</span>
+                </label>
+                <small className="privacy-hint">
+                  {startup.is_public
+                    ? 'This startup is visible in Discover and can receive community feedback.'
+                    : 'Private by default. Turn this on to make the startup visible in Discover.'}
+                </small>
+
                 <button
                   className="secondary"
                   onClick={saveStartup}
+                  disabled={savingStartup}
                 >
-                  Save to PostgreSQL
+                  {savingStartup
+                    ? 'Saving...'
+                    : selectedStartupId ? 'Save Changes' : 'Create Startup'}
                 </button>
 
               </Card>
@@ -309,6 +951,10 @@ function App() {
             title="AI Idea Validation"
             icon={<Brain />}
           >
+            <p className="mode-label">
+              AI mode: <b>{analysisMode}</b>
+              {analysisMode === 'unconfigured' && ' — configure Groq or explicitly enable demo mode.'}
+            </p>
             <textarea
               value={idea}
               onChange={e => setIdea(e.target.value)}
@@ -317,15 +963,43 @@ function App() {
             <button
               className="primary"
               onClick={analyze}
+              disabled={loading}
             >
               {loading
                 ? 'Analyzing...'
                 : 'Analyze with AI'}
             </button>
 
+            {analysisError && (
+              <p className="feedback error" role="alert">{analysisError}</p>
+            )}
+
             {analysis && (
               <Analysis a={analysis} />
             )}
+
+            <h3>Analysis history</h3>
+            {analysisHistoryError && (
+              <p className="feedback error" role="alert">{analysisHistoryError}</p>
+            )}
+            {analysisHistory.length === 0 && !analysisHistoryError && (
+              <p>No saved analyses for this startup yet.</p>
+            )}
+            {analysisHistory.map(item => (
+              <button
+                className="history-item"
+                key={item.id}
+                onClick={() => {
+                  setIdea(item.idea);
+                  setAnalysis(item.result);
+                  setAnalysisError('');
+                }}
+              >
+                <span>{item.idea}</span>
+                <b>{item.result?.overall_score ?? '—'}/100</b>
+                <small>{new Date(item.created_at).toLocaleString()}</small>
+              </button>
+            ))}
 
           </Card>
         )}
@@ -336,6 +1010,13 @@ function App() {
             icon={<Users />}
           >
 
+            {experiencesLoading && <p role="status">Loading founder experiences...</p>}
+            {experiencesError && (
+              <p className="feedback error" role="alert">{experiencesError}</p>
+            )}
+            {!experiencesLoading && !experiencesError && experiences.length === 0 && (
+              <p>No founder experiences are available yet.</p>
+            )}
             {experiences.map(e => (
               <article
                 className="experience"
@@ -371,34 +1052,45 @@ function App() {
             icon={<BookOpen />}
           >
 
+            {docsLoading && <p role="status">Loading documentation guides...</p>}
+            {docsError && (
+              <p className="feedback error" role="alert">{docsError}</p>
+            )}
+            {!docsLoading && !docsError && docs.length === 0 && (
+              <p>No documentation guides are available yet.</p>
+            )}
             {docs.map(d => (
               <article
                 className="doc"
                 key={d.id}
               >
 
-                <h3>{d.name}</h3>
+                <h3>{d.title}</h3>
 
                 <span className="tag">
-                  {d.stage}
+                  {d.category}
                 </span>
 
                 <p>
-                  <b>Purpose:</b> {d.purpose}
+                  <b>Why it is needed:</b> {d.why_needed}
                 </p>
 
                 <p>
-                  <b>Requirements:</b> {d.requirements}
+                  <b>When it is needed:</b> {d.when_needed}
+                </p>
+
+                <p>
+                  <b>Who needs it:</b> {d.who_needs_it}
                 </p>
 
                 <p>
                   <b>Steps:</b> {d.steps}
                 </p>
 
-                {d.official_url && (
+                {d.official_reference && (
                   <p>
                     <b>Official Reference:</b>{' '}
-                    {d.official_url}
+                    {d.official_reference}
                   </p>
                 )}
 
@@ -408,48 +1100,60 @@ function App() {
           </Card>
         )}
 
+        {active === 'Community' && (
+          <Card title="FounderHub community" icon={<Users />}>
+            <Community user={user} onUserChange={onUserChange} />
+          </Card>
+        )}
+
+        {active === 'Patent Intelligence' && (
+          <Card title="Patent Intelligence" icon={<Microscope />}>
+            <PatentIntelligence
+              startupId={selectedStartupId}
+              initialIdea={selectedStartupId
+                ? [
+                    startup.name,
+                    startup.tagline,
+                    startup.problem,
+                    startup.solution,
+                    startup.target_customer
+                  ].filter(Boolean).join('. ')
+                : idea}
+            />
+          </Card>
+        )}
+
         {active === 'Roadmap' && (
           <Card
             title="Founder roadmap"
             icon={<ArrowRight />}
           >
 
-            <div className="steps">
-
-              {[
-                'Idea',
-                'Problem validation',
-                'Customer research',
-                'Competition',
-                'Validation experiment',
-                'MVP',
-                'First users',
-                'Growth'
-              ].map((s, i) => (
-
-                <div
-                  className="step"
-                  key={s}
-                >
-
-                  <div>{i + 1}</div>
-
-                  <section>
-                    <b>{s}</b>
-
-                    <p>
-                      Define, test and record evidence
-                      before moving forward.
-                    </p>
-                  </section>
-
-                  <CheckCircle size={18} />
-
-                </div>
-
-              ))}
-
-            </div>
+            {!selectedStartupId && <p>Select or create a startup to view its roadmap.</p>}
+            {roadmapLoading && <p role="status">Loading roadmap...</p>}
+            {roadmapError && <p className="feedback error" role="alert">{roadmapError}</p>}
+            {!roadmapLoading && selectedStartupId && roadmapTasks.length === 0 && !roadmapError && (
+              <p>No roadmap tasks found. Rerun the schema setup to seed tasks for existing startups.</p>
+            )}
+            {roadmapTasks.length > 0 && (
+              <div className="steps">
+                {roadmapTasks.map((task, index) => (
+                  <button
+                    className={`step roadmap-task${task.completed ? ' completed' : ''}`}
+                    key={task.id}
+                    onClick={() => toggleRoadmapTask(task)}
+                    aria-pressed={task.completed}
+                  >
+                    <div>{index + 1}</div>
+                    <section>
+                      <b>{task.title}</b>
+                      <p><span className="tag">{task.stage}</span> {task.description}</p>
+                    </section>
+                    <CheckCircle size={18} />
+                  </button>
+                ))}
+              </div>
+            )}
 
           </Card>
         )}
@@ -465,20 +1169,85 @@ function App() {
               record the result and capture what you learned.
             </p>
 
-            <input placeholder="Hypothesis" />
-
-            <textarea placeholder="Experiment" />
-
-            <textarea placeholder="Result" />
-
-            <textarea placeholder="Learning" />
-
-            <textarea placeholder="Next action" />
-
-            <button className="primary">
-              <Plus size={17} />
-              Add Experiment
-            </button>
+            {!selectedStartupId && <p>Select or create a startup before adding experiments.</p>}
+            <form onSubmit={saveExperiment} className="experiment-form">
+              <input
+                placeholder="Hypothesis"
+                value={experimentForm.hypothesis}
+                onChange={event => setExperimentForm({ ...experimentForm, hypothesis: event.target.value })}
+                required
+              />
+              <textarea
+                placeholder="Experiment"
+                value={experimentForm.experiment}
+                onChange={event => setExperimentForm({ ...experimentForm, experiment: event.target.value })}
+              />
+              <textarea
+                placeholder="Result"
+                value={experimentForm.result}
+                onChange={event => setExperimentForm({ ...experimentForm, result: event.target.value })}
+              />
+              <textarea
+                placeholder="Learning"
+                value={experimentForm.learning}
+                onChange={event => setExperimentForm({ ...experimentForm, learning: event.target.value })}
+              />
+              <textarea
+                placeholder="Next action"
+                value={experimentForm.next_action}
+                onChange={event => setExperimentForm({ ...experimentForm, next_action: event.target.value })}
+              />
+              <label className="visibility-toggle">
+                <input
+                  type="checkbox"
+                  checked={experimentForm.is_public}
+                  onChange={event => setExperimentForm({ ...experimentForm, is_public: event.target.checked })}
+                />
+                <span>Share this experiment with the community for feedback</span>
+              </label>
+              <small className="privacy-hint">Experiments stay private unless you choose to share them.</small>
+              <button
+                className="primary"
+                type="submit"
+                disabled={savingExperiment || !selectedStartupId}
+              >
+                <Plus size={17} />
+                {savingExperiment ? 'Saving...' : 'Add Experiment'}
+              </button>
+            </form>
+            {experimentMessage && (
+              <p className={`feedback ${experimentMessage.type}`} role={experimentMessage.type === 'error' ? 'alert' : 'status'}>
+                {experimentMessage.text}
+              </p>
+            )}
+            {experimentsLoading && <p role="status">Loading experiments...</p>}
+            {experimentsError && <p className="feedback error" role="alert">{experimentsError}</p>}
+            {!experimentsLoading && selectedStartupId && experiments.length === 0 && !experimentsError && (
+              <p>No experiments recorded for this startup yet.</p>
+            )}
+            {experiments.map(experiment => (
+              <article className="experience" key={experiment.id}>
+                <div className="inline-actions">
+                  <h3>{experiment.hypothesis}</h3>
+                  <select
+                    aria-label={`Status for ${experiment.hypothesis}`}
+                    value={experiment.status}
+                    onChange={event => updateExperimentStatus(experiment, event.target.value)}
+                  >
+                    {['Planned', 'In Progress', 'Completed', 'Abandoned'].map(status => (
+                      <option key={status} value={status}>{status}</option>
+                    ))}
+                  </select>
+                </div>
+                {experiment.experiment && <p><b>Experiment:</b> {experiment.experiment}</p>}
+                {experiment.result && <p><b>Result:</b> {experiment.result}</p>}
+                {experiment.learning && <p><b>Learning:</b> {experiment.learning}</p>}
+                {experiment.next_action && <p><b>Next action:</b> {experiment.next_action}</p>}
+                <button className="danger" onClick={() => deleteExperiment(experiment.id)}>
+                  Delete
+                </button>
+              </article>
+            ))}
 
           </Card>
         )}
@@ -494,32 +1263,39 @@ function App() {
               its text locally with Tesseract.
             </p>
 
+            {!selectedStartupId && <p>Select or create a startup before uploading a document.</p>}
             <input
               type="file"
-              accept="image/*"
-              onChange={async e => {
-
-                const f = e.target.files[0];
-
-                if (!f) return;
-
-                const fd = new FormData();
-
-                fd.append('file', f);
-
-                const r = await fetch(
-                  API + '/api/ocr/extract',
-                  {
-                    method: 'POST',
-                    body: fd
-                  }
-                );
-
-                const j = await r.json();
-
-                alert(j.text || j.detail);
-              }}
+              accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp"
+              onChange={uploadOcrImage}
+              disabled={!selectedStartupId || ocrLoading}
             />
+            {ocrLoading && <p role="status">Extracting text...</p>}
+            {ocrError && <p className="feedback error" role="alert">{ocrError}</p>}
+            {ocrText && (
+              <div className="ocr-result">
+                <h3>Extracted text</h3>
+                <pre>{ocrText}</pre>
+              </div>
+            )}
+            {ocrDocuments.length > 0 && (
+              <>
+                <h3>Saved documents</h3>
+                {ocrDocuments.map(document => (
+                  <article className="doc" key={document.id}>
+                    <b>{document.file_name}</b>
+                    <span className="tag">{document.status}</span>
+                    <small>{new Date(document.created_at).toLocaleString()}</small>
+                    {document.extracted_text && (
+                      <details>
+                        <summary>View extracted text</summary>
+                        <pre>{document.extracted_text}</pre>
+                      </details>
+                    )}
+                  </article>
+                ))}
+              </>
+            )}
 
           </Card>
         )}
@@ -528,6 +1304,52 @@ function App() {
 
     </div>
   );
+}
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionError, setSessionError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    const token = window.sessionStorage.getItem('founderhub_access_token');
+    if (!token) {
+      setCheckingSession(false);
+      return () => { cancelled = true; };
+    }
+
+    apiFetch(`${API}/api/auth/me`)
+      .then(readResponse)
+      .then(account => {
+        if (!cancelled) setUser(account);
+      })
+      .catch(error => {
+        if (!cancelled) {
+          setSessionError(error.message || 'Could not verify your session.');
+          window.sessionStorage.removeItem('founderhub_access_token');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingSession(false);
+      });
+
+    return () => { cancelled = true; };
+  }, []);
+
+  function signOut() {
+    window.sessionStorage.removeItem('founderhub_access_token');
+    setUser(null);
+    setSessionError('');
+  }
+
+  if (checkingSession) {
+    return <main className="auth-page"><p role="status">Checking your session...</p></main>;
+  }
+  if (!user) {
+    return <AuthPage initialError={sessionError} onAuthenticated={setUser} />;
+  }
+  return <Workspace user={user} onUserChange={setUser} onLogout={signOut} />;
 }
 
 createRoot(
