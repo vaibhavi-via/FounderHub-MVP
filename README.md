@@ -51,13 +51,24 @@ You can also use `Start-FounderHub.bat` after configuring the database, secret, 
 
 ## Accounts and community
 
-Anyone can register with email and a password of at least 12 characters. Accounts start as community members and become founders when they create a startup. Startup workspaces, roadmaps, OCR uploads, and AI history are owner-scoped. New startups and experiments are private by default; founders can opt in to public discovery and community feedback. Existing pre-P3 startups and experiments migrate as private to avoid publishing old data unexpectedly. Public profiles never expose email addresses.
+By default, anyone can register with email and a password of at least 12 characters. Accounts start as community members and become founders when they create a startup. Startup workspaces, roadmaps, OCR uploads, and AI history are owner-scoped. New startups and experiments are private by default; founders can opt in to public discovery and community feedback. Existing pre-P3 startups and experiments migrate as private to avoid publishing old data unexpectedly. Public profiles never expose email addresses.
+
+For a small private pilot, set `PILOT_INVITE_ONLY=true` and a private `PILOT_INVITE_CODE` in `backend/.env`, then restart the API. Generate a code with:
+
+```bat
+cd backend
+.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(24))"
+```
+
+Share the code only with your invited testers. It is a reusable group code, not a one-time invitation; rotate it in `backend/.env` if it is shared too widely. Existing accounts can still sign in. Leave `PILOT_INVITE_ONLY=false` for open local development.
 
 Members can discover and follow public startups, add questions/ideas/suggestions, vote on ideas and suggestions, leave comments on posts and shared experiments, and send/accept connection requests. Use the Community section to edit a profile and find members.
 
 ## Configuration and deployment
 
-For AI analysis, set `GROQ_API_KEY` for live analysis or explicitly set `AI_DEMO_MODE=true` for the demo response. OCR accepts images up to 10 MB and requires Tesseract on the backend machine.
+For Neon, set `DATABASE_URL` to its pooled connection string for normal API requests and `DATABASE_URL_UNPOOLED` to the direct connection string for schema migrations. The app keeps using SQLAlchemy with PostgreSQL; Neon-specific query code is not needed. For AI analysis, set `GROQ_API_KEY` for live analysis or explicitly set `AI_DEMO_MODE=true` for the demo response. OCR accepts images up to 10 MB and requires Tesseract on the backend machine.
+
+Live AI calls are protected by shared pilot limits stored in the existing PostgreSQL rate-limit table: by default, each account can make 3 requests per 24 hours, all accounts together can make 40 requests per 24 hours, and the service accepts at most 2 requests per minute. Configure these with `AI_DAILY_USER_LIMIT`, `AI_DAILY_GLOBAL_LIMIT`, and `AI_GLOBAL_PER_MINUTE_LIMIT`. Each generation is capped at 800 completion tokens via `AI_MAX_COMPLETION_TOKENS`. Failed provider attempts count toward the request caps; demo-mode analyses do not use the live-AI quota. These are request limits, not a provider billing meter.
 
 Password recovery requires SMTP settings in `backend/.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, and, when required by the mail provider, `SMTP_USERNAME` and `SMTP_PASSWORD`. Port 587 uses STARTTLS; set `SMTP_USE_SSL=true` for an SSL SMTP endpoint such as port 465. Set `FRONTEND_URL` to the app's public address. Reset links expire after 30 minutes and are single-use. The reset endpoint returns a setup message if SMTP is not configured.
 

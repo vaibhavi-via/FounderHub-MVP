@@ -10,7 +10,9 @@ from sqlalchemy.exc import IntegrityError
 from ..ai_service import AIProviderError, analyze_patent_evidence
 from ..auth import require_current_user
 from ..db import engine
+from ..core.config import settings
 from ..schemas.patent import PatentRecord, PatentSearchReport, PatentSearchRequest
+from ..services.ai_quota import enforce_ai_quota
 from ..services.patent_service import PatentSearchError, search_patents
 
 logger = logging.getLogger(__name__)
@@ -35,8 +37,6 @@ def _report_data(row) -> dict:
 
 @router.get("/status")
 def patent_status(user: dict = Depends(require_current_user)):
-    from ..core.config import settings
-
     return {
         "search_configured": bool(
             settings.bigquery_sandbox_confirmed
@@ -82,10 +82,16 @@ def patent_search(
     analysis_error = None
     if patents:
         try:
+            if settings.patent_ai_enabled and not settings.ai_demo_mode and settings.groq_api_key:
+                enforce_ai_quota(user["id"])
             analysis = analyze_patent_evidence(
                 payload.idea_text,
-                [patent.model_dump(mode="python") for patent in patents],
+                [patent.model_dump(mode="python") for patent in patents[:3]],
             ).model_dump(mode="json")
+        except HTTPException as error:
+            if error.status_code != 429:
+                raise
+            analysis_error = error.detail
         except AIProviderError as error:
             analysis_error = str(error)
         except (ValueError, ValidationError) as error:

@@ -5,6 +5,10 @@ client/founderhub/dist/
 __pycache__/
 *.pyc
 .vscode/
+.tmp/
 /backups/
 /client/founderhub/.env
 /client/to_do_list
+.neon
+node_modules/
+.env.local

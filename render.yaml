@@ -1,0 +1,54 @@
+services:
+  - type: web
+    runtime: python
+    name: founderhub-api
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.migrate && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: PILOT_INVITE_ONLY
+        value: "true"
+      - key: PILOT_INVITE_CODE
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://founderhub-frontend.onrender.com
+      - key: FRONTEND_URL
+        value: https://founderhub-frontend.onrender.com
+      - key: AI_DAILY_USER_LIMIT
+        value: "3"
+      - key: AI_DAILY_GLOBAL_LIMIT
+        value: "40"
+      - key: AI_GLOBAL_PER_MINUTE_LIMIT
+        value: "2"
+      - key: AI_MAX_COMPLETION_TOKENS
+        value: "800"
+      - key: GROQ_API_KEY
+        value: ""
+      - key: AI_DEMO_MODE
+        value: "false"
+      - key: PATENT_AI_ENABLED
+        value: "false"
+      - key: BIGQUERY_SANDBOX_CONFIRMED
+        value: "false"
+
+  - type: web
+    runtime: static
+    name: founderhub-frontend
+    plan: free
+    rootDir: client/founderhub
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: founderhub-api
+          envVarKey: RENDER_EXTERNAL_URL

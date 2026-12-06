@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { API, apiFetch } from './api';
 
 export default function AuthPage({ initialError = '', onAuthenticated }) {
@@ -7,11 +7,29 @@ export default function AuthPage({ initialError = '', onAuthenticated }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteOnly, setInviteOnly] = useState(true);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [resetToken, setResetToken] = useState(initialResetToken);
   const [error, setError] = useState(initialError);
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch(`${API}/api/auth/registration-config`)
+      .then(response => {
+        if (!response.ok) throw new Error('Could not load registration settings.');
+        return response.json();
+      })
+      .then(config => {
+        if (!cancelled) setInviteOnly(config.invite_only === true);
+      })
+      .catch(() => {
+        // Keep the invite field visible if the public registration mode cannot be loaded.
+      });
+    return () => { cancelled = true; };
+  }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -19,6 +37,10 @@ export default function AuthPage({ initialError = '', onAuthenticated }) {
     setNotice('');
     if (mode === 'reset' && password !== confirmPassword) {
       setError('The passwords do not match.');
+      return;
+    }
+    if (mode === 'register' && inviteOnly && !inviteCode.trim()) {
+      setError('Enter the pilot invite code you received.');
       return;
     }
     setSaving(true);
@@ -34,6 +56,7 @@ export default function AuthPage({ initialError = '', onAuthenticated }) {
           ? { token: resetToken, password }
           : {
               ...(mode === 'register' ? { name: name.trim() } : {}),
+              ...(mode === 'register' && inviteOnly ? { invite_code: inviteCode.trim() } : {}),
               email: email.trim(),
               password
             };
@@ -99,6 +122,19 @@ export default function AuthPage({ initialError = '', onAuthenticated }) {
               />
             </label>
           )}
+          {mode === 'register' && inviteOnly && (
+            <label>
+              Pilot invite code
+              <input
+                autoComplete="one-time-code"
+                maxLength={128}
+                value={inviteCode}
+                onChange={event => setInviteCode(event.target.value)}
+                required
+              />
+              <small>Use the private code shared with your test group.</small>
+            </label>
+          )}
           {mode !== 'reset' && (
             <label>
               Email
@@ -156,7 +192,9 @@ export default function AuthPage({ initialError = '', onAuthenticated }) {
           </button>
         </form>
         <button className="auth-switch" type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); setNotice(''); }}>
-          {mode === 'login' ? 'New to FounderHub? Create an account' : 'Already registered? Sign in'}
+          {mode === 'login'
+            ? inviteOnly ? 'Have a pilot invite? Create an account' : 'New to FounderHub? Create an account'
+            : 'Already registered? Sign in'}
         </button>
         <p className="auth-privacy">Your email is private and is never shown on public profiles.</p>
       </section>

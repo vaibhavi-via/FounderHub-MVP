@@ -9,6 +9,7 @@ from ..ai_service import AIProviderError, analyze_idea
 from ..auth import require_current_user
 from ..db import engine
 from ..core.config import settings
+from ..services.ai_quota import enforce_ai_quota
 
 router = APIRouter()
 
@@ -18,7 +19,7 @@ def ai_status():
     if settings.ai_demo_mode:
         return {"mode": "demo"}
     if settings.groq_api_key:
-        return {"mode": "live"}
+        return {"mode": "live", "daily_user_limit": settings.ai_daily_user_limit}
     return {"mode": "unconfigured"}
 
 
@@ -42,6 +43,18 @@ def idea_analysis(
     payload: IdeaPayload,
     user: dict = Depends(require_current_user),
 ):
+    if payload.startup_id is not None:
+        with engine.connect() as connection:
+            startup_exists = connection.execute(
+                text("SELECT 1 FROM startups WHERE id = :id AND owner_id = :owner_id"),
+                {"id": payload.startup_id, "owner_id": user["id"]},
+            ).first()
+        if startup_exists is None:
+            raise HTTPException(status_code=404, detail="Startup not found.")
+
+    if not settings.ai_demo_mode and settings.groq_api_key:
+        enforce_ai_quota(user["id"])
+
     try:
         result = analyze_idea(payload.idea)
     except AIProviderError as error:
@@ -54,12 +67,6 @@ def idea_analysis(
 
     result_data = result.model_dump()
     with engine.begin() as connection:
-        if payload.startup_id is not None and connection.execute(
-            text("SELECT 1 FROM startups WHERE id = :id AND owner_id = :owner_id"),
-            {"id": payload.startup_id, "owner_id": user["id"]},
-        ).first() is None:
-            raise HTTPException(status_code=404, detail="Startup not found.")
-
         connection.execute(
             text(
                 """

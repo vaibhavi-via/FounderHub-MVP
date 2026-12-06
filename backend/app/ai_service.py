@@ -54,6 +54,37 @@ class PatentAnalysisResult(BaseModel):
     )
 
 
+class CompactPatentInsight(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    insight: str = Field(min_length=1, max_length=360)
+    evidence_publication_numbers: list[str] = Field(min_length=1, max_length=3)
+
+
+class CompactPatentSimilarity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    publication_number: str = Field(min_length=1, max_length=80)
+    comparison: str = Field(min_length=1, max_length=360)
+
+
+class CompactPatentAnalysisResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str = Field(min_length=1, max_length=900)
+    similar_innovations: list[CompactPatentSimilarity] = Field(max_length=3)
+    technology_trends: list[CompactPatentInsight] = Field(max_length=2)
+    technical_approaches: list[CompactPatentInsight] = Field(max_length=2)
+    technology_gaps: list[CompactPatentInsight] = Field(max_length=2)
+    differentiation_opportunities: list[CompactPatentInsight] = Field(max_length=2)
+    further_research_questions: list[str] = Field(max_length=3)
+    software_mvp_recommendations: list[str] = Field(max_length=3)
+    assumptions: list[str] = Field(max_length=3)
+    limitations: str = (
+        "Preliminary technical research only; this is not legal advice or proof of novelty."
+    )
+
+
 class AIProviderError(Exception):
     pass
 
@@ -101,6 +132,7 @@ Return ONLY valid JSON with keys overall_score, problem_strength, market_potenti
         response = Groq(api_key=settings.groq_api_key).chat.completions.create(
             model=settings.groq_model,
             temperature=0.2,
+            max_completion_tokens=settings.ai_max_completion_tokens,
             messages=[
                 {
                     "role": "system",
@@ -121,7 +153,7 @@ Return ONLY valid JSON with keys overall_score, problem_strength, market_potenti
 def analyze_patent_evidence(
     idea: str,
     patents: list[dict],
-) -> PatentAnalysisResult:
+) -> CompactPatentAnalysisResult:
     if not settings.patent_ai_enabled:
         raise AIProviderError(
             "Patent AI analysis is disabled. Enable PATENT_AI_ENABLED only after "
@@ -139,8 +171,8 @@ def analyze_patent_evidence(
     evidence = [
         {
             "publication_number": patent["publication_number"],
-            "title": patent["title"],
-            "abstract": patent["abstract"],
+            "title": patent["title"][:500],
+            "abstract": patent["abstract"][:1800],
             "filing_date": (
                 patent["filing_date"].isoformat()
                 if patent["filing_date"] is not None
@@ -152,7 +184,6 @@ def analyze_patent_evidence(
                 else None
             ),
             "country": patent["country"],
-            "source_reference": patent["source_reference"],
         }
         for patent in patents
     ]
@@ -164,24 +195,27 @@ Founder idea:
 Retrieved patent records (the complete evidence set):
 {json.dumps(evidence, ensure_ascii=True)}
 
-Return ONLY valid JSON with exactly these keys:
+Return concise, valid JSON with exactly these keys:
 summary, similar_innovations, technology_trends, technical_approaches,
 technology_gaps, differentiation_opportunities, further_research_questions,
 software_mvp_recommendations, assumptions.
 
+Keep summary to 2 short sentences. Return at most 3 similar innovations, 2 items for each
+other insight category, and 3 questions, recommendations, or assumptions. Keep every
+comparison, insight, question, recommendation, and assumption to one short sentence.
 similar_innovations is an array of objects with publication_number and comparison.
-Every publication_number must exactly match a supplied record. Each of technology_trends,
-technical_approaches, technology_gaps, and differentiation_opportunities is an array of
-objects with insight and evidence_publication_numbers. Each evidence number must exactly
-match a supplied record. Do not invent patents, titles, dates, counts, or citations. If
-evidence is weak, say so and return fewer items. Treat gaps and differentiation as
+Every publication_number must exactly match a supplied record. Each other insight category
+is an array of objects with insight and evidence_publication_numbers. Every evidence number
+must exactly match a supplied record. Do not invent patents, titles, dates, counts, or
+citations. If evidence is weak, return fewer items. Treat gaps and differentiation as
 hypotheses to research, not proof of novelty or patentability. Do not infer market demand.
-Put unverified premises in assumptions. Make software MVP recommendations practical and
-clearly distinguish recommendations from patent-record facts. Do not provide legal advice."""
+Put unverified premises in assumptions. Keep recommendations practical and distinguish them
+from patent-record facts. Do not provide legal advice."""
     try:
         response = Groq(api_key=settings.groq_api_key).chat.completions.create(
             model=settings.groq_model,
             temperature=0.1,
+            max_completion_tokens=settings.ai_max_completion_tokens,
             messages=[
                 {
                     "role": "system",
@@ -202,7 +236,7 @@ clearly distinguish recommendations from patent-record facts. Do not provide leg
     if not content:
         raise ValueError("The AI provider returned an empty patent analysis.")
 
-    result = PatentAnalysisResult.model_validate(extract_json(content))
+    result = CompactPatentAnalysisResult.model_validate(extract_json(content))
     available_publications = {
         patent["publication_number"] for patent in patents
     }

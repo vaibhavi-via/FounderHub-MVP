@@ -12,7 +12,7 @@ class PatentSearchRequest(BaseModel):
     idea: str | None = Field(default=None, min_length=1, max_length=8000)
     search_keyword: str | None = Field(default=None, min_length=1, max_length=200)
     startup_id: UUID | None = None
-    limit: int = Field(default=10, ge=1, le=25)
+    limit: int = Field(default=5, ge=1, le=25)
 
     @field_validator("idea", "search_keyword")
     @classmethod

@@ -44,3 +44,50 @@
 .patent-quota-notice p{margin:0}
 .patent-quota-notice label{display:flex;align-items:flex-start;gap:8px;font-weight:700}
 .patent-quota-notice input{width:auto;margin:3px 0 0;flex:0 0 auto}
+.patent-intelligence{--patent-ink:#172b28;--patent-muted:#70817a;--patent-green:#143e35;--patent-line:#e1e5da}
+.patent-intro{background:#e9efe5}
+.patent-intro h2{font-family:Georgia,"Times New Roman",serif;font-size:28px;font-weight:500;letter-spacing:-.5px}
+.patent-intro p{font-size:12px}
+.patent-service-status{font-size:10px}
+.patent-search-form{gap:7px}
+.patent-search-form label{color:#52635c;font-size:10px}
+.patent-search-form textarea{min-height:85px}
+.patent-search-form .patent-quota-notice p,.patent-search-form .patent-quota-notice label{font-size:10px}
+.patent-search-form .primary{margin-top:4px}
+.patent-keyword-preview{font-size:10px}
+.patent-section-heading{margin-bottom:12px}
+.patent-section-heading>span{font-size:10px}
+.patent-search-context{margin:0 0 12px;padding:10px 12px;border:1px solid var(--patent-line);border-radius:9px;background:#f8f8f2;color:#5d6d66;font-size:10px}
+.patent-search-context summary,.patent-full-abstract summary,.patent-analysis-details summary{color:#365f50;font-size:10px;font-weight:750;cursor:pointer}
+.patent-search-context p{margin:8px 0 0;line-height:1.5;overflow-wrap:anywhere}
+.patent-results{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.patent-result{padding:14px;border-color:var(--patent-line);border-radius:12px;background:#fffefa}
+.patent-result-heading{align-items:flex-start}
+.patent-result h3{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;margin:0;color:var(--patent-ink);font-size:13px;line-height:1.4}
+.patent-result-heading>span{flex:0 0 auto;padding:4px 7px;border-radius:99px;background:#edf2e9;color:#526d60;font-size:9px}
+.patent-result .patent-number{margin:8px 0;color:#567467;font-size:10px}
+.patent-result .patent-abstract-preview{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3;min-height:44px;margin:8px 0;color:#697872;font-size:10px;line-height:1.5}
+.patent-result-meta{display:flex;flex-wrap:wrap;gap:5px 14px;color:#87938d;font-size:9px}
+.patent-full-abstract{margin-top:10px;padding-top:9px;border-top:1px solid #edf0e9}
+.patent-full-abstract p{margin:8px 0 0;color:#596a63;font-size:10px;line-height:1.65;white-space:pre-wrap}
+.patent-source-link{display:inline-block;margin-top:10px;color:#346950!important;font-size:9px;font-weight:750}
+.patent-analysis{margin-top:22px;padding:18px;border:1px solid var(--patent-line);border-radius:13px;background:#f6f5ef}
+.patent-analysis-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.patent-analysis-heading h2{margin:6px 0 0;font-family:Georgia,"Times New Roman",serif;font-size:24px;font-weight:500}
+.patent-analysis-heading>small{color:var(--patent-muted);font-size:9px}
+.patent-analysis-summary{max-width:850px;margin:12px 0;color:#51635b;font-size:11px;line-height:1.7}
+.patent-quick-findings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.patent-quick-findings .patent-insights{margin:0;padding:12px;border:1px solid var(--patent-line);border-radius:10px;background:#fffefa}
+.patent-quick-findings .patent-insights h3{font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#6d7e76}
+.patent-quick-findings .patent-insights ul{margin:7px 0 0;padding-left:16px}
+.patent-quick-findings .patent-insights li{margin:0;font-size:10px;line-height:1.55}
+.patent-quick-findings .patent-insights li p{font-size:10px;line-height:1.55}
+.patent-analysis-details{margin-top:12px;padding:11px 12px;border:1px solid var(--patent-line);border-radius:10px;background:#fffefa}
+.patent-analysis-details[open]{padding-bottom:14px}
+.patent-analysis-details>.patent-insights,.patent-analysis-details>.patent-assumptions{margin-top:14px}
+.patent-analysis-details .patent-insights h3,.patent-analysis-details .patent-assumptions h3{font-size:12px}
+.patent-analysis-details .patent-insights li,.patent-analysis-details .patent-assumptions li{font-size:10px}
+.patent-analysis-details .patent-insights li p{font-size:10px}
+.patent-limitations{margin:10px 0 0;padding:8px 0 0;border-top:1px solid var(--patent-line);background:transparent;font-size:9px;line-height:1.5}
+@media(max-width:850px){.patent-results{grid-template-columns:1fr}.patent-quick-findings{grid-template-columns:1fr}}
+@media(max-width:560px){.patent-analysis-heading{align-items:flex-start;flex-direction:column}.patent-section-heading{align-items:flex-start;flex-direction:column}.patent-result-meta{display:grid}}

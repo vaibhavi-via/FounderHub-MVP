@@ -10,7 +10,11 @@ import {
   Plus,
   CheckCircle,
   ArrowRight,
-  Microscope
+  Microscope,
+  Building2,
+  FileText,
+  Sparkles,
+  Target
 } from 'lucide-react';
 import { API, apiFetch } from './api';
 import AuthPage from './AuthPage';
@@ -87,16 +91,35 @@ function startupFormFromRecord(record) {
   };
 }
 
-const nav = [
-  ['Dashboard', Rocket],
-  ['AI Validation', Brain],
-  ['Patent Intelligence', Microscope],
-  ['Roadmap', ArrowRight],
-  ['Experiments', FlaskConical],
-  ['Founder Experiences', Users],
-  ['Community', Users],
-  ['Documentation', BookOpen],
-  ['OCR Documents', Upload]
+const navGroups = [
+  {
+    label: 'YOUR WORKSPACE',
+    items: [
+      ['Dashboard', Rocket],
+      ['Startup Profile', Building2],
+      ['Roadmap', ArrowRight]
+    ]
+  },
+  {
+    label: 'VALIDATION LAB',
+    items: [
+      ['AI Validation', Brain],
+      ['Experiments', FlaskConical],
+      ['Patent Intelligence', Microscope]
+    ]
+  },
+  {
+    label: 'FIELD NOTES',
+    items: [
+      ['Founder Experiences', Users],
+      ['Documentation', BookOpen],
+      ['OCR Documents', Upload]
+    ]
+  },
+  {
+    label: 'COMMUNITY',
+    items: [['Community', Users]]
+  }
 ];
 
 function Card({ title, icon, children }) {
@@ -157,14 +180,13 @@ function Analysis({ a }) {
 function Workspace({ user, onUserChange, onLogout }) {
   const [active, setActive] = useState('Dashboard');
 
-  const [idea, setIdea] = useState(
-    'AI platform that helps college students find internships'
-  );
+  const [idea, setIdea] = useState('');
 
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState('');
   const [analysisMode, setAnalysisMode] = useState('unconfigured');
+  const [analysisDailyLimit, setAnalysisDailyLimit] = useState(null);
   const [analysisHistory, setAnalysisHistory] = useState([]);
   const [analysisHistoryError, setAnalysisHistoryError] = useState('');
 
@@ -258,7 +280,10 @@ function Workspace({ user, onUserChange, onLogout }) {
     apiFetch(`${API}/api/ai/status`)
       .then(readResponse)
       .then(data => {
-        if (!cancelled) setAnalysisMode(data.mode);
+        if (!cancelled) {
+          setAnalysisMode(data.mode);
+          setAnalysisDailyLimit(data.daily_user_limit ?? null);
+        }
       })
       .catch(error => {
         if (!cancelled) setAnalysisError(error.message || 'Could not load AI status.');
@@ -650,6 +675,12 @@ function Workspace({ user, onUserChange, onLogout }) {
   const roadmapProgress = roadmapTasks.length
     ? Math.round(roadmapTasks.filter(task => task.completed).length / roadmapTasks.length * 100)
     : 0;
+  const selectedStartup = startups.find(item => item.id === selectedStartupId);
+  const completedRoadmapCount = roadmapTasks.filter(task => task.completed).length;
+  const nextRoadmapTask = roadmapTasks.find(task => !task.completed);
+  const inFlightExperimentCount = experiments.filter(
+    experiment => experiment.status === 'Planned' || experiment.status === 'In Progress'
+  ).length;
 
   return (
     <div className="app">
@@ -661,23 +692,35 @@ function Workspace({ user, onUserChange, onLogout }) {
 
           <div>
             <b>FounderHub</b>
-            <small>Build. Validate. Grow.</small>
+            <small>Your idea-to-evidence studio</small>
           </div>
         </div>
 
-        {nav.map(([x, I]) => (
-          <button
-            key={x}
-            className={active === x ? 'nav active' : 'nav'}
-            aria-label={x}
-            aria-current={active === x ? 'page' : undefined}
-            title={x}
-            onClick={() => setActive(x)}
-          >
-            <I size={18} aria-hidden="true" />
-            <span className="nav-label">{x}</span>
-          </button>
-        ))}
+        <nav className="workspace-nav" aria-label="FounderHub workspace">
+          {navGroups.map(group => (
+            <div className="nav-group" key={group.label}>
+              <span className="nav-group-label">{group.label}</span>
+              {group.items.map(([label, Icon]) => (
+                <button
+                  key={label}
+                  className={active === label ? 'nav active' : 'nav'}
+                  aria-label={label}
+                  aria-current={active === label ? 'page' : undefined}
+                  title={label}
+                  onClick={() => setActive(label)}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  <span className="nav-label">{label}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </nav>
+
+        <div className="sidebar-note">
+          <Sparkles size={16} aria-hidden="true" />
+          <span>Small tests create real momentum.</span>
+        </div>
 
       </aside>
 
@@ -687,13 +730,13 @@ function Workspace({ user, onUserChange, onLogout }) {
 
           <div>
             <span className="eyebrow">
-              FOUNDER WORKSPACE
+              FOUNDERHUB · VALIDATION STUDIO
             </span>
 
-            <h1>{active}</h1>
+            <h1>{active === 'Dashboard' ? 'Your founder journey' : active}</h1>
 
             <p>
-              Build with evidence, not assumptions.
+              Turn your next assumption into something you can learn from.
             </p>
           </div>
 
@@ -741,11 +784,10 @@ function Workspace({ user, onUserChange, onLogout }) {
             </label>
             <button
               className="primary"
-              onClick={saveStartup}
-              disabled={savingStartup}
+              onClick={() => setActive('Startup Profile')}
             >
               <Plus size={18} />
-              {savingStartup ? 'Saving...' : selectedStartupId ? 'Save Changes' : 'Create Startup'}
+              {selectedStartupId ? 'Edit startup' : 'Create startup'}
             </button>
             <button className="secondary" type="button" onClick={onLogout}>Sign out</button>
             {startupMessage && (
@@ -762,212 +804,221 @@ function Workspace({ user, onUserChange, onLogout }) {
 
         {active === 'Dashboard' && (
           <>
-            <section className="hero">
-
-              <div>
-                <span className="pill">
-                  MVP WORKSPACE
-                </span>
-
-                <h2>
-                  Turn an idea into a validated startup.
-                </h2>
-
-                <p>
-                  Validate ideas, track experiments,
-                  learn from founder history and complete
-                  essential documentation step by step.
-                </p>
-              </div>
-
-              <div className="scoreCircle">
-                {roadmapProgress}%
-                <small>journey</small>
-              </div>
-
-            </section>
-
-            <div className="grid">
-
-              <Card
-                title="AI Idea Validation"
-                icon={<Brain />}
-              >
-                <p className="mode-label">
-                  AI mode: <b>{analysisMode}</b>
-                  {analysisMode === 'unconfigured' && ' — configure Groq or explicitly enable demo mode.'}
-                </p>
-                <textarea
-                  value={idea}
-                  onChange={e => setIdea(e.target.value)}
-                />
-
-                <button
-                  className="primary"
-                  onClick={analyze}
-                  disabled={loading}
-                >
-                  {loading
-                    ? 'Analyzing...'
-                    : 'Analyze with AI'}
-                </button>
-
-                {analysisError && (
-                  <p className="feedback error" role="alert">{analysisError}</p>
-                )}
-
-                {analysis && (
-                  <Analysis a={analysis} />
-                )}
-
-              </Card>
-
-              <Card
-                title="Startup Profile"
-                icon={<Rocket />}
-              >
-                {startupsLoading && <p role="status">Loading startups...</p>}
-                {startupsError && <p className="feedback error" role="alert">{startupsError}</p>}
-                <div className="inline-actions">
-                  <button className="secondary" onClick={startNewStartup}>
-                    <Plus size={16} />
-                    New Startup
+            <section className="journey-hero">
+              <div className="journey-copy">
+                <span className="hero-kicker"><Sparkles size={15} /> THE FOUNDER VALIDATION LOOP</span>
+                <h2>{selectedStartup
+                  ? `Make the next move for ${selectedStartup.name}.`
+                  : 'Start with a problem worth solving.'}</h2>
+                <p>{selectedStartup
+                  ? 'Build confidence by testing one important assumption at a time. Keep what you learn close to the decisions you make.'
+                  : 'Capture your startup idea, find the riskiest assumption, and turn it into a small test you can learn from.'}</p>
+                <div className="hero-actions">
+                  <button className="hero-primary" onClick={() => setActive(selectedStartup ? 'Roadmap' : 'Startup Profile')}>
+                    {selectedStartup ? 'Continue your roadmap' : 'Create your startup'}
+                    <ArrowRight size={17} />
                   </button>
-                  {selectedStartupId && (
-                    <button className="danger" onClick={deleteStartup}>
-                      Delete Startup
+                  {selectedStartup && (
+                    <button className="hero-secondary" onClick={() => setActive('Experiments')}>
+                      Plan an experiment
                     </button>
                   )}
                 </div>
-                <input
-                  placeholder="Startup name"
-                  value={startup.name}
-                  onChange={e =>
-                    setStartup({
-                      ...startup,
-                      name: e.target.value
-                    })
-                  }
-                />
+              </div>
+              <div className="hero-progress" aria-label={selectedStartup ? `${roadmapProgress}% roadmap complete` : 'Create a startup to begin'}>
+                <span className="progress-caption">YOUR MOMENTUM</span>
+                {selectedStartup ? (
+                  <>
+                    <strong>{roadmapProgress}<small>%</small></strong>
+                    <span className="progress-track"><i style={{ width: `${roadmapProgress}%` }} /></span>
+                    <span className="progress-detail">{completedRoadmapCount} of {roadmapTasks.length} roadmap steps complete</span>
+                  </>
+                ) : (
+                  <>
+                    <Target size={34} />
+                    <span className="progress-detail">Your first step is to describe the problem.</span>
+                  </>
+                )}
+              </div>
+            </section>
 
-                <input
-                  placeholder="Tagline"
-                  value={startup.tagline}
-                  onChange={e => setStartup({ ...startup, tagline: e.target.value })}
-                />
-
-                <input
-                  placeholder="Industry"
-                  value={startup.industry}
-                  onChange={e =>
-                    setStartup({
-                      ...startup,
-                      industry: e.target.value
-                    })
-                  }
-                />
-
-                <select
-                  value={startup.stage}
-                  onChange={e => setStartup({ ...startup, stage: e.target.value })}
-                >
-                  {['Idea', 'Validation', 'MVP', 'Early Users', 'Growth'].map(stage => (
-                    <option key={stage} value={stage}>{stage}</option>
-                  ))}
-                </select>
-
-                <textarea
-                  placeholder="Problem"
-                  value={startup.problem}
-                  onChange={e =>
-                    setStartup({
-                      ...startup,
-                      problem: e.target.value
-                    })
-                  }
-                />
-
-                <textarea
-                  placeholder="Solution"
-                  value={startup.solution}
-                  onChange={e => setStartup({ ...startup, solution: e.target.value })}
-                />
-
-                <input
-                  placeholder="Target customer"
-                  value={startup.target_customer}
-                  onChange={e => setStartup({ ...startup, target_customer: e.target.value })}
-                />
-
-                <input
-                  placeholder="Business model"
-                  value={startup.business_model}
-                  onChange={e => setStartup({ ...startup, business_model: e.target.value })}
-                />
-
-                <textarea
-                  placeholder="Unique value proposition"
-                  value={startup.usp}
-                  onChange={e => setStartup({ ...startup, usp: e.target.value })}
-                />
-
-                <input
-                  placeholder="Website"
-                  value={startup.website}
-                  onChange={e => setStartup({ ...startup, website: e.target.value })}
-                />
-                <label className="visibility-toggle">
-                  <input
-                    type="checkbox"
-                    checked={startup.is_public}
-                    onChange={event => setStartup({ ...startup, is_public: event.target.checked })}
-                  />
-                  <span>Show on public discovery and allow community feedback</span>
-                </label>
-                <small className="privacy-hint">
-                  {startup.is_public
-                    ? 'This startup is visible in Discover and can receive community feedback.'
-                    : 'Private by default. Turn this on to make the startup visible in Discover.'}
-                </small>
-
-                <button
-                  className="secondary"
-                  onClick={saveStartup}
-                  disabled={savingStartup}
-                >
-                  {savingStartup
-                    ? 'Saving...'
-                    : selectedStartupId ? 'Save Changes' : 'Create Startup'}
+            <div className="journey-loop" aria-label="Founder validation workflow">
+              {[
+                ['01', 'Name the problem', 'Startup Profile', Building2],
+                ['02', 'Check your thinking', 'AI Validation', Brain],
+                ['03', 'Run a small test', 'Experiments', FlaskConical],
+                ['04', 'Choose what is next', 'Roadmap', ArrowRight]
+              ].map(([number, title, destination, Icon], index) => (
+                <button className="loop-step" key={number} onClick={() => setActive(destination)}>
+                  <span className="loop-number">{number}</span>
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{title}</span>
+                  {index < 3 && <span className="loop-connector" aria-hidden="true" />}
                 </button>
+              ))}
+            </div>
 
-              </Card>
+            <section className="next-step-panel">
+              <span className="next-step-icon"><Target size={20} /></span>
+              <div className="next-step-copy">
+                <span className="eyebrow">A PRACTICAL NEXT STEP</span>
+                <h2>{!selectedStartup
+                  ? 'Create a workspace for the problem you want to solve.'
+                  : roadmapLoading
+                    ? 'Finding your next roadmap step…'
+                    : nextRoadmapTask?.title || (roadmapTasks.length ? 'You have completed this roadmap.' : 'Your roadmap is ready to guide your next step.')}</h2>
+                <p>{!selectedStartup
+                  ? 'Start with the people and problem. You can build the rest as you learn.'
+                  : roadmapLoading
+                    ? 'Your startup steps will appear here in a moment.'
+                    : nextRoadmapTask?.description || (roadmapTasks.length ? 'Review what you learned and choose what to explore next.' : 'Open the roadmap to see the first validation task.')}</p>
+              </div>
+              <button className="secondary" onClick={() => setActive(selectedStartup ? 'Roadmap' : 'Startup Profile')}>
+                {!selectedStartup ? 'Create workspace' : 'Open roadmap'}<ArrowRight size={15} />
+              </button>
+            </section>
 
+            {selectedStartup && (
+              <div className="momentum-grid">
+                <article className="momentum-card">
+                  <span className="momentum-icon"><Building2 size={18} /></span>
+                  <span className="momentum-label">CURRENT STAGE</span>
+                  <strong>{selectedStartup.stage || 'Idea'}</strong>
+                  <button onClick={() => setActive('Startup Profile')}>View startup profile <ArrowRight size={14} /></button>
+                </article>
+                <article className="momentum-card">
+                  <span className="momentum-icon"><CheckCircle size={18} /></span>
+                  <span className="momentum-label">ROADMAP STEPS</span>
+                  <strong>{completedRoadmapCount}<small> / {roadmapTasks.length}</small></strong>
+                  <button onClick={() => setActive('Roadmap')}>Open your roadmap <ArrowRight size={14} /></button>
+                </article>
+                <article className="momentum-card">
+                  <span className="momentum-icon"><FlaskConical size={18} /></span>
+                  <span className="momentum-label">TESTS IN MOTION</span>
+                  <strong>{inFlightExperimentCount}</strong>
+                  <button onClick={() => setActive('Experiments')}>Review experiments <ArrowRight size={14} /></button>
+                </article>
+              </div>
+            )}
+
+            <div className="section-intro">
+              <div>
+                <span className="eyebrow">YOUR FOUNDER TOOLKIT</span>
+                <h2>Move from a hunch to a clearer next step.</h2>
+              </div>
+              <p>Every tool is here to help you learn, make a decision, or find support.</p>
+            </div>
+
+            <div className="tool-grid">
+              {[
+                ['AI Validation', 'Pressure-test the problem, market, and your next move.', Brain, 'Get a second perspective', 'tool-ai'],
+                ['Experiments', 'Record what you tried, what happened, and what you learned.', FlaskConical, 'Keep the learning', 'tool-experiments'],
+                ['Patent Intelligence', 'Explore existing technical work around your idea.', Microscope, 'Explore the landscape', 'tool-patents'],
+                ['Community', 'Discover startups, share work, and ask for useful feedback.', Users, 'Find your people', 'tool-community'],
+                ['Founder Experiences', 'Learn from decisions and lessons other founders share.', BookOpen, 'Read founder lessons', 'tool-stories'],
+                ['Documentation', 'Understand which documents matter at each stage.', FileText, 'See practical guides', 'tool-docs'],
+                ['OCR Documents', 'Turn text in an image into searchable startup notes.', Upload, 'Extract document text', 'tool-ocr']
+              ].map(([destination, description, Icon, action, tone]) => (
+                <button className={`tool-card ${tone}`} key={destination} onClick={() => setActive(destination)}>
+                  <span className="tool-icon"><Icon size={20} aria-hidden="true" /></span>
+                  <span className="tool-card-copy">
+                    <strong>{destination}</strong>
+                    <span>{description}</span>
+                  </span>
+                  <span className="tool-action">{action}<ArrowRight size={14} /></span>
+                </button>
+              ))}
             </div>
           </>
         )}
 
+        {active === 'Startup Profile' && (
+          <div className="profile-layout">
+            <Card title={selectedStartupId ? 'Shape your startup' : 'Give your idea a home'} icon={<Building2 />}>
+              <p className="section-lede">A clear problem and a specific customer make every next step easier. You can refine these details as you learn.</p>
+              {startupsLoading && <p role="status">Loading startups...</p>}
+              {startupsError && <p className="feedback error" role="alert">{startupsError}</p>}
+              {startups.length > 0 && (
+                <div className="profile-top-actions">
+                  <span>{selectedStartupId ? 'Working on a saved startup' : 'Drafting a new startup'}</span>
+                  <button className="secondary" type="button" onClick={startNewStartup}><Plus size={15} />Start another startup</button>
+                </div>
+              )}
+              <div className="profile-form-grid">
+                <label>Startup name<input placeholder="e.g. Neighbourhood Pantry" value={startup.name} onChange={e => setStartup({ ...startup, name: e.target.value })} required /></label>
+                <label>Short description<input placeholder="What do you help people do?" value={startup.tagline} onChange={e => setStartup({ ...startup, tagline: e.target.value })} /></label>
+                <label>Industry<input placeholder="e.g. Education, climate, food" value={startup.industry} onChange={e => setStartup({ ...startup, industry: e.target.value })} /></label>
+                <label>Current stage<select value={startup.stage} onChange={e => setStartup({ ...startup, stage: e.target.value })}>{['Idea', 'Validation', 'MVP', 'Early Users', 'Growth'].map(stage => <option key={stage} value={stage}>{stage}</option>)}</select></label>
+                <label className="profile-field-wide">Problem you want to solve<textarea placeholder="Who has this problem, and what makes it difficult for them?" value={startup.problem} onChange={e => setStartup({ ...startup, problem: e.target.value })} /></label>
+                <label className="profile-field-wide">Your current solution idea<textarea placeholder="How might you make this problem easier to solve?" value={startup.solution} onChange={e => setStartup({ ...startup, solution: e.target.value })} /></label>
+                <label>Who is this for?<input placeholder="Describe your first likely customer" value={startup.target_customer} onChange={e => setStartup({ ...startup, target_customer: e.target.value })} /></label>
+                <label>How might it sustain itself?<input placeholder="Possible way to earn or sustain revenue" value={startup.business_model} onChange={e => setStartup({ ...startup, business_model: e.target.value })} /></label>
+                <label className="profile-field-wide">What makes your approach different?<textarea placeholder="A useful difference you want to explore" value={startup.usp} onChange={e => setStartup({ ...startup, usp: e.target.value })} /></label>
+                <label className="profile-field-wide">Website (optional)<input type="url" placeholder="https://" value={startup.website} onChange={e => setStartup({ ...startup, website: e.target.value })} /></label>
+              </div>
+              <label className="visibility-toggle">
+                <input type="checkbox" checked={startup.is_public} onChange={event => setStartup({ ...startup, is_public: event.target.checked })} />
+                <span>Share this startup in public discovery and invite community feedback</span>
+              </label>
+              <small className="privacy-hint">{startup.is_public ? 'This startup is visible in Discover and can receive community feedback.' : 'Your startup stays private unless you choose to share it.'}</small>
+              <div className="profile-form-actions">
+                <button className="primary" onClick={saveStartup} disabled={savingStartup || !startup.name.trim()}>
+                  <CheckCircle size={17} />{savingStartup ? 'Saving...' : selectedStartupId ? 'Save startup details' : 'Create my startup'}
+                </button>
+                {selectedStartupId && <button className="danger" onClick={deleteStartup}>Delete Startup</button>}
+              </div>
+            </Card>
+            <aside className="profile-aside">
+              <span className="profile-aside-icon"><Target size={22} /></span>
+              <span className="eyebrow">START WITH PEOPLE</span>
+              <h2>Clarity comes from listening.</h2>
+              <p>You do not need a perfect plan. Capture what you believe today, then use experiments and conversations to improve it.</p>
+              <button className="text-link" onClick={() => setActive('Experiments')}>Plan a small experiment <ArrowRight size={15} /></button>
+              <div className="profile-tip"><b>Keep it private while you explore.</b><span>You choose when to share a startup with the community.</span></div>
+            </aside>
+          </div>
+        )}
+
         {active === 'AI Validation' && (
           <Card
-            title="AI Idea Validation"
+            title="Idea validation brief"
             icon={<Brain />}
           >
+            <section className="feature-intro feature-ai">
+              <span className="eyebrow">VALIDATION LAB · AI COACH</span>
+              <h2>Find the questions your idea still needs to answer.</h2>
+              <p>Describe the problem and who experiences it. Use the feedback to choose a small real-world test, not as a final verdict.</p>
+            </section>
             <p className="mode-label">
-              AI mode: <b>{analysisMode}</b>
+              Analysis mode: <b>{analysisMode}</b>
               {analysisMode === 'unconfigured' && ' — configure Groq or explicitly enable demo mode.'}
             </p>
+            {analysisMode === 'demo' && <p className="demo-notice">Demo example: this sample analysis is fixed and does not reflect the idea you enter.</p>}
+            {analysisMode === 'live' && analysisDailyLimit && (
+              <p className="field-hint">Pilot limit: up to {analysisDailyLimit} live AI analyses per account every 24 hours.</p>
+            )}
+            <label className="field-label" htmlFor="validation-idea">What problem are you exploring?</label>
             <textarea
+              id="validation-idea"
+              maxLength={8000}
+              aria-describedby="validation-idea-hint"
+              placeholder="Describe who has the problem, when it happens, and how they handle it today."
               value={idea}
               onChange={e => setIdea(e.target.value)}
             />
+            <div className="field-hint" id="validation-idea-hint">
+              <span>Specific customer details lead to more useful questions.</span>
+              <span>{idea.length}/8000</span>
+            </div>
 
             <button
               className="primary"
               onClick={analyze}
-              disabled={loading}
+              disabled={loading || !idea.trim() || analysisMode === 'unconfigured'}
             >
               {loading
-                ? 'Analyzing...'
-                : 'Analyze with AI'}
+                ? 'Building your brief...'
+                : 'Generate validation brief'}
             </button>
 
             {analysisError && (
@@ -978,7 +1029,7 @@ function Workspace({ user, onUserChange, onLogout }) {
               <Analysis a={analysis} />
             )}
 
-            <h3>Analysis history</h3>
+            <h3 className="subsection-title">Previous validation briefs</h3>
             {analysisHistoryError && (
               <p className="feedback error" role="alert">{analysisHistoryError}</p>
             )}
@@ -1160,43 +1211,55 @@ function Workspace({ user, onUserChange, onLogout }) {
 
         {active === 'Experiments' && (
           <Card
-            title="Experiment tracker"
+            title="Experiment journal"
             icon={<FlaskConical />}
           >
-
-            <p>
-              Create a hypothesis, run an experiment,
-              record the result and capture what you learned.
-            </p>
+            <section className="feature-intro feature-experiments">
+              <span className="eyebrow">VALIDATION LAB · LEARN BY DOING</span>
+              <h2>Make your next test small enough to run.</h2>
+              <p>Write down what you believe, what you will try, and what the result teaches you. Progress comes from learning, not guessing.</p>
+            </section>
 
             {!selectedStartupId && <p>Select or create a startup before adding experiments.</p>}
             <form onSubmit={saveExperiment} className="experiment-form">
-              <input
-                placeholder="Hypothesis"
-                value={experimentForm.hypothesis}
-                onChange={event => setExperimentForm({ ...experimentForm, hypothesis: event.target.value })}
-                required
-              />
-              <textarea
-                placeholder="Experiment"
-                value={experimentForm.experiment}
-                onChange={event => setExperimentForm({ ...experimentForm, experiment: event.target.value })}
-              />
-              <textarea
-                placeholder="Result"
-                value={experimentForm.result}
-                onChange={event => setExperimentForm({ ...experimentForm, result: event.target.value })}
-              />
-              <textarea
-                placeholder="Learning"
-                value={experimentForm.learning}
-                onChange={event => setExperimentForm({ ...experimentForm, learning: event.target.value })}
-              />
-              <textarea
-                placeholder="Next action"
-                value={experimentForm.next_action}
-                onChange={event => setExperimentForm({ ...experimentForm, next_action: event.target.value })}
-              />
+              <label className="field-label">What do you believe?
+                <input
+                  placeholder="We believe [specific customer] struggles with [problem]."
+                  value={experimentForm.hypothesis}
+                  onChange={event => setExperimentForm({ ...experimentForm, hypothesis: event.target.value })}
+                  required
+                />
+              </label>
+              <label className="field-label">What small test will you run?
+                <textarea
+                  placeholder="Who will you talk to, what will you show them, or what will you measure?"
+                  value={experimentForm.experiment}
+                  onChange={event => setExperimentForm({ ...experimentForm, experiment: event.target.value })}
+                />
+              </label>
+              <div className="experiment-reflection-grid">
+                <label className="field-label">What happened?
+                  <textarea
+                    placeholder="Record observations or results."
+                    value={experimentForm.result}
+                    onChange={event => setExperimentForm({ ...experimentForm, result: event.target.value })}
+                  />
+                </label>
+                <label className="field-label">What did you learn?
+                  <textarea
+                    placeholder="What did the evidence change or confirm?"
+                    value={experimentForm.learning}
+                    onChange={event => setExperimentForm({ ...experimentForm, learning: event.target.value })}
+                  />
+                </label>
+              </div>
+              <label className="field-label">What will you do next?
+                <textarea
+                  placeholder="Repeat, adjust, or explore a different assumption?"
+                  value={experimentForm.next_action}
+                  onChange={event => setExperimentForm({ ...experimentForm, next_action: event.target.value })}
+                />
+              </label>
               <label className="visibility-toggle">
                 <input
                   type="checkbox"
@@ -1212,7 +1275,7 @@ function Workspace({ user, onUserChange, onLogout }) {
                 disabled={savingExperiment || !selectedStartupId}
               >
                 <Plus size={17} />
-                {savingExperiment ? 'Saving...' : 'Add Experiment'}
+                {savingExperiment ? 'Saving...' : 'Save this experiment'}
               </button>
             </form>
             {experimentMessage && (

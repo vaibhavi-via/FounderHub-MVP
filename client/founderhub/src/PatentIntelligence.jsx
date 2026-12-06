@@ -7,6 +7,7 @@ const PATENT_STOP_WORDS = new Set([
   'in', 'into', 'of', 'on', 'or', 'platform', 'solution', 'startup', 'system',
   'that', 'the', 'their', 'to', 'using', 'with'
 ]);
+const PATENT_RESULT_LIMIT = 5;
 
 function previewSearchTerms(value) {
   const words = value.toLowerCase().match(/[a-z0-9][a-z0-9-]{1,}/g) || [];
@@ -164,6 +165,7 @@ function PatentIntelligence({ startupId, initialIdea }) {
         body: JSON.stringify({
           idea: idea.trim() || undefined,
           search_keyword: searchKeyword.trim() || undefined,
+          limit: PATENT_RESULT_LIMIT,
           ...(startupId ? { startup_id: startupId } : {})
         })
       });
@@ -232,7 +234,7 @@ function PatentIntelligence({ startupId, initialIdea }) {
         </p>
         <aside className="patent-quota-notice" role="note">
           <b>Search quota notice</b>
-          <p>A broad search can scan about 237 GB (about 24% of the 1 TB monthly BigQuery Sandbox query quota). Each query is capped at 300 GB. Use a Sandbox project with no billing account and keep search terms specific.</p>
+          <p>A broad search can scan about 237 GB (about 24% of the 1 TB monthly BigQuery Sandbox query quota). Showing fewer results does not reduce the table scan. Each query is capped at 300 GB. Use a Sandbox project with no billing account and keep search terms specific.</p>
           <label>
             <input
               type="checkbox"
@@ -243,7 +245,7 @@ function PatentIntelligence({ startupId, initialIdea }) {
           </label>
         </aside>
         <button className="primary" type="submit" disabled={searching || !quotaAcknowledged || !searchTerms.length}>
-          {searching ? 'Searching public patents...' : 'Search Patents'}
+          {searching ? 'Searching public patents...' : `Search up to ${PATENT_RESULT_LIMIT} patents`}
         </button>
       </form>
 
@@ -281,11 +283,13 @@ function PatentIntelligence({ startupId, initialIdea }) {
         <div className="patent-report">
           <div className="patent-section-heading">
             <h2>Patent search results</h2>
-            <span>{patents.length} record{patents.length === 1 ? '' : 's'}</span>
+            <span>{patents.length} record{patents.length === 1 ? '' : 's'} · new searches cap at {PATENT_RESULT_LIMIT}</span>
           </div>
-          <p className="patent-searched-idea">
-            <b>Idea:</b> {report.idea}
-          </p>
+          <details className="patent-search-context">
+            <summary>View search context</summary>
+            <p><b>Idea:</b> {report.idea}</p>
+            <p><b>Search terms:</b> {report.search_keyword}</p>
+          </details>
 
           {patents.length === 0 && (
             <p className="patent-empty">
@@ -306,19 +310,23 @@ function PatentIntelligence({ startupId, initialIdea }) {
                       {patent.publication_number}
                     </a>
                   </p>
-                  <p>{patent.abstract || 'No abstract is available in this record.'}</p>
-                  <dl>
-                    <div>
-                      <dt>Filed</dt>
-                      <dd>{patent.filing_date || 'Not listed'}</dd>
-                    </div>
-                    <div>
-                      <dt>Published</dt>
-                      <dd>{patent.publication_date || 'Not listed'}</dd>
-                    </div>
-                  </dl>
-                  <a href={patent.source_reference} target="_blank" rel="noreferrer">
-                    View Google Patents source
+                  <p className="patent-abstract-preview">
+                    {patent.abstract
+                      ? `${patent.abstract.slice(0, 260).trim()}${patent.abstract.length > 260 ? '…' : ''}`
+                      : 'No abstract is available in this record.'}
+                  </p>
+                  <div className="patent-result-meta">
+                    <span>Filed {patent.filing_date || 'date not listed'}</span>
+                    <span>Published {patent.publication_date || 'date not listed'}</span>
+                  </div>
+                  {patent.abstract && (
+                    <details className="patent-full-abstract">
+                      <summary>Read full abstract</summary>
+                      <p>{patent.abstract}</p>
+                    </details>
+                  )}
+                  <a className="patent-source-link" href={patent.source_reference} target="_blank" rel="noreferrer">
+                    Open source record ↗
                   </a>
                 </article>
               ))}
@@ -327,57 +335,68 @@ function PatentIntelligence({ startupId, initialIdea }) {
 
           {analysis ? (
             <section className="patent-analysis">
-              <h2>Evidence-based technology analysis</h2>
-              <p>{analysis.summary}</p>
-              <PatentInsights
-                title="Similar innovations"
-                insights={analysis.similar_innovations?.map(item => {
-                  const patent = patentsByNumber.get(item.publication_number);
-                  return {
-                    insight: `${patent?.title || item.publication_number}: ${item.comparison}`,
-                    evidence_publication_numbers: [item.publication_number]
-                  };
-                })}
-                patentsByNumber={patentsByNumber}
-              />
-              <PatentInsights
-                title="Technology trends"
-                insights={analysis.technology_trends}
-                patentsByNumber={patentsByNumber}
-              />
-              <PatentInsights
-                title="Existing technical approaches"
-                insights={analysis.technical_approaches}
-                patentsByNumber={patentsByNumber}
-              />
-              <PatentInsights
-                title="Potential technology gaps to research"
-                insights={analysis.technology_gaps}
-                patentsByNumber={patentsByNumber}
-              />
-              <PatentInsights
-                title="Differentiation opportunities"
-                insights={analysis.differentiation_opportunities}
-                patentsByNumber={patentsByNumber}
-              />
-              {analysis.further_research_questions?.length > 0 && (
-                <section className="patent-insights">
-                  <h3>Further research questions</h3>
-                  <ul>{analysis.further_research_questions.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                </section>
-              )}
-              {analysis.software_mvp_recommendations?.length > 0 && (
-                <section className="patent-insights">
-                  <h3>Suggested software MVP features</h3>
-                  <ul>{analysis.software_mvp_recommendations.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                </section>
-              )}
-              {analysis.assumptions?.length > 0 && (
-                <section className="patent-assumptions">
-                  <h3>Assumptions to validate</h3>
-                  <ul>{analysis.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
-                </section>
-              )}
+              <div className="patent-analysis-heading">
+                <div>
+                  <span className="tag">AI RESEARCH NOTES</span>
+                  <h2>What to take away</h2>
+                </div>
+                <small>Based on up to 3 of the strongest matches</small>
+              </div>
+              <p className="patent-analysis-summary">{analysis.summary}</p>
+              <div className="patent-quick-findings">
+                <PatentInsights
+                  title="Closest match"
+                  insights={analysis.similar_innovations?.slice(0, 1).map(item => {
+                    const patent = patentsByNumber.get(item.publication_number);
+                    return {
+                      insight: `${patent?.title || item.publication_number}: ${item.comparison}`,
+                      evidence_publication_numbers: [item.publication_number]
+                    };
+                  })}
+                  patentsByNumber={patentsByNumber}
+                />
+                <PatentInsights
+                  title="One area to investigate"
+                  insights={analysis.technology_gaps?.slice(0, 1)}
+                  patentsByNumber={patentsByNumber}
+                />
+              </div>
+              <details className="patent-analysis-details">
+                <summary>View the full evidence breakdown</summary>
+                <PatentInsights
+                  title="Additional similar innovations"
+                  insights={analysis.similar_innovations?.slice(1).map(item => {
+                    const patent = patentsByNumber.get(item.publication_number);
+                    return {
+                      insight: `${patent?.title || item.publication_number}: ${item.comparison}`,
+                      evidence_publication_numbers: [item.publication_number]
+                    };
+                  })}
+                  patentsByNumber={patentsByNumber}
+                />
+                <PatentInsights title="Technology trends" insights={analysis.technology_trends} patentsByNumber={patentsByNumber} />
+                <PatentInsights title="Existing technical approaches" insights={analysis.technical_approaches} patentsByNumber={patentsByNumber} />
+                <PatentInsights title="Other technology gaps to research" insights={analysis.technology_gaps?.slice(1)} patentsByNumber={patentsByNumber} />
+                <PatentInsights title="Differentiation opportunities" insights={analysis.differentiation_opportunities} patentsByNumber={patentsByNumber} />
+                {analysis.further_research_questions?.length > 0 && (
+                  <section className="patent-insights">
+                    <h3>Further research questions</h3>
+                    <ul>{analysis.further_research_questions.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                  </section>
+                )}
+                {analysis.software_mvp_recommendations?.length > 0 && (
+                  <section className="patent-insights">
+                    <h3>Suggested MVP features</h3>
+                    <ul>{analysis.software_mvp_recommendations.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                  </section>
+                )}
+                {analysis.assumptions?.length > 0 && (
+                  <section className="patent-assumptions">
+                    <h3>Assumptions to validate</h3>
+                    <ul>{analysis.assumptions.map((item, index) => <li key={index}>{item}</li>)}</ul>
+                  </section>
+                )}
+              </details>
               <p className="patent-limitations">{analysis.limitations}</p>
             </section>
           ) : patents.length > 0 && (

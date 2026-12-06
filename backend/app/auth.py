@@ -37,6 +37,7 @@ class RegisterPayload(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)
+    invite_code: str | None = Field(default=None, max_length=128)
 
     @field_validator("name")
     @classmethod
@@ -115,6 +116,11 @@ class ProfileUpdate(BaseModel):
 
 
 router = APIRouter()
+
+
+@router.get("/registration-config")
+def registration_config():
+    return {"invite_only": settings.pilot_invite_only}
 
 
 def enforce_auth_rate_limit(
@@ -231,6 +237,21 @@ def auth_response(user: dict) -> dict:
 @router.post("/register", status_code=201)
 def register(payload: RegisterPayload, request: Request):
     enforce_auth_rate_limit(request, "register", 10, timedelta(hours=1))
+    if settings.pilot_invite_only:
+        configured_code = settings.pilot_invite_code.strip()
+        if not configured_code:
+            raise HTTPException(
+                status_code=503,
+                detail="Private registration is not configured. Contact the pilot owner.",
+            )
+        if not payload.invite_code or not secrets.compare_digest(
+            payload.invite_code.encode("utf-8"),
+            configured_code.encode("utf-8"),
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="A valid FounderHub pilot invite code is required to create an account.",
+            )
     try:
         with engine.begin() as connection:
             user = connection.execute(
