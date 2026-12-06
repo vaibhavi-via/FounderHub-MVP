@@ -42,7 +42,6 @@ services:
   - type: web
     runtime: static
     name: founderhub-frontend
-    plan: free
     rootDir: client/founderhub
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
