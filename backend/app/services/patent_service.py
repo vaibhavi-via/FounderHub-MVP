@@ -1,8 +1,11 @@
+import logging
 import re
 from typing import Any
 from urllib.parse import quote
 
 from ..core.config import settings
+
+logger = logging.getLogger(__name__)
 
 # The original publications table is roughly 899 GB. Use the smaller research
 # table so searches can stay within the pilot's 300 GB per-query safety cap.
@@ -216,6 +219,15 @@ def search_patents(query: str, limit: int = 10) -> list[dict[str, Any]]:
         )
         return [_patent_record(row) for row in job.result()]
     except BadRequest as error:
+        error_details = "; ".join(
+            str(detail.get("message", ""))
+            for detail in error.errors or ()
+            if isinstance(detail, dict) and detail.get("message")
+        )
+        logger.warning(
+            "BigQuery rejected patent search: %s",
+            (error_details or str(error))[:1500],
+        )
         raise PatentSearchError(
             422,
             "BigQuery rejected the search or it exceeded the configured query "
