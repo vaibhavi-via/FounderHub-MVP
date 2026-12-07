@@ -1,11 +1,12 @@
 import re
-from datetime import date, datetime
 from typing import Any
 from urllib.parse import quote
 
 from ..core.config import settings
 
-TABLE_ID = "patents-public-data.patents.publications"
+# The original publications table is roughly 899 GB. Use the smaller research
+# table so searches can stay within the pilot's 300 GB per-query safety cap.
+TABLE_ID = "patents-public-data.google_patents_research.publications"
 MAX_SEARCH_TERMS = 8
 STOP_WORDS = {
     "a",
@@ -58,11 +59,9 @@ def validate_publications_schema(schema: list[Any]) -> None:
     fields = {field.name: field for field in schema}
     for field_name in (
         "publication_number",
-        "country_code",
-        "filing_date",
-        "publication_date",
-        "title_localized",
-        "abstract_localized",
+        "title",
+        "abstract",
+        "top_terms",
     ):
         if field_name not in fields:
             raise PatentSearchError(
@@ -70,50 +69,30 @@ def validate_publications_schema(schema: list[Any]) -> None:
                 "The Google Public Patents table has an unsupported schema.",
             )
 
-    expected_types = {
-        "publication_number": {"STRING"},
-        "country_code": {"STRING"},
-        "filing_date": {"DATE", "INT64", "INTEGER"},
-        "publication_date": {"DATE", "INT64", "INTEGER"},
-    }
-    for field_name, allowed_types in expected_types.items():
+    for field_name in ("publication_number", "title", "abstract"):
+        allowed_types = {"STRING"}
         if fields[field_name].field_type.upper() not in allowed_types:
             raise PatentSearchError(
                 502,
                 "The Google Public Patents table has an unsupported schema.",
             )
 
-    for field_name in ("title_localized", "abstract_localized"):
-        nested_field = fields[field_name]
-        nested_fields = {field.name: field for field in nested_field.fields}
-        if (
-            nested_field.field_type.upper() not in {"RECORD", "STRUCT"}
-            or nested_field.mode.upper() != "REPEATED"
-            or "text" not in nested_fields
-            or nested_fields["text"].field_type.upper() != "STRING"
-            or "language" not in nested_fields
-            or nested_fields["language"].field_type.upper() != "STRING"
-        ):
-            raise PatentSearchError(
-                502,
-                "The Google Public Patents table has an unsupported schema.",
-            )
-
-
-def _format_date(value: Any) -> date | None:
-    if value is None:
-        return None
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    try:
-        return datetime.strptime(str(value), "%Y%m%d").date()
-    except (TypeError, ValueError) as error:
+    top_terms = fields["top_terms"]
+    if top_terms.field_type.upper() != "STRING" or top_terms.mode.upper() != "REPEATED":
         raise PatentSearchError(
             502,
-            "Google Public Patents returned a record with an invalid date.",
-        ) from error
+            "The Google Public Patents table has an unsupported schema.",
+        )
+
+
+def _country_code(publication_number: str) -> str:
+    country_code = publication_number.partition("-")[0]
+    if not country_code:
+        raise PatentSearchError(
+            502,
+            "Google Public Patents returned a record with an invalid publication number.",
+        )
+    return country_code.upper()
 
 
 def _patent_record(row: Any) -> dict[str, Any]:
@@ -122,9 +101,10 @@ def _patent_record(row: Any) -> dict[str, Any]:
         "publication_number": publication_number,
         "title": row["title"] or "",
         "abstract": row["abstract"] or "",
-        "filing_date": _format_date(row["filing_date"]),
-        "publication_date": _format_date(row["publication_date"]),
-        "country": row["country_code"] or "",
+        # The research table does not include filing/publication dates.
+        "filing_date": None,
+        "publication_date": None,
+        "country": _country_code(publication_number),
         "source_reference": (
             "https://patents.google.com/patent/"
             f"{quote(publication_number, safe='')}/en"
@@ -137,45 +117,34 @@ def _query_sql() -> str:
         WITH candidates AS (
             SELECT
                 publication_number,
-                country_code,
-                filing_date,
-                publication_date,
-                COALESCE(
-                    (SELECT item.text FROM UNNEST(title_localized) AS item
-                     WHERE item.language = 'en' LIMIT 1),
-                    (SELECT item.text FROM UNNEST(title_localized) AS item LIMIT 1),
-                    ''
-                ) AS title,
-                COALESCE(
-                    (SELECT item.text FROM UNNEST(abstract_localized) AS item
-                     WHERE item.language = 'en' LIMIT 1),
-                    (SELECT item.text FROM UNNEST(abstract_localized) AS item LIMIT 1),
-                    ''
-                ) AS abstract,
+                title,
+                abstract,
                 (
                     SELECT COUNT(DISTINCT term)
                     FROM UNNEST(@search_terms) AS term
-                    CROSS JOIN UNNEST(title_localized) AS item
-                    WHERE STRPOS(LOWER(item.text), term) > 0
+                    WHERE STRPOS(LOWER(COALESCE(title, '')), term) > 0
                 ) AS title_matches,
                 (
                     SELECT COUNT(DISTINCT term)
                     FROM UNNEST(@search_terms) AS term
-                    CROSS JOIN UNNEST(abstract_localized) AS item
-                    WHERE STRPOS(LOWER(item.text), term) > 0
-                ) AS abstract_matches
+                    WHERE STRPOS(LOWER(COALESCE(abstract, '')), term) > 0
+                ) AS abstract_matches,
+                (
+                    SELECT COUNT(DISTINCT term)
+                    FROM UNNEST(@search_terms) AS term
+                    CROSS JOIN UNNEST(top_terms) AS top_term
+                    WHERE STRPOS(LOWER(top_term), term) > 0
+                ) AS keyword_matches
             FROM `{TABLE_ID}`
         )
         SELECT
             publication_number,
-            country_code,
-            filing_date,
-            publication_date,
             title,
             abstract
         FROM candidates
-        WHERE title_matches > 0 OR abstract_matches > 0
-        ORDER BY title_matches DESC, abstract_matches DESC, publication_date DESC
+        WHERE title_matches > 0 OR abstract_matches > 0 OR keyword_matches > 0
+        ORDER BY title_matches DESC, abstract_matches DESC,
+                 keyword_matches DESC, publication_number DESC
         LIMIT @max_results
     """
 

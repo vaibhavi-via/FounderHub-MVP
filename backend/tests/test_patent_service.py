@@ -28,17 +28,11 @@ def _field(name, field_type, mode="NULLABLE", fields=()):
 
 
 def _publications_schema():
-    nested_fields = [
-        _field("text", "STRING"),
-        _field("language", "STRING"),
-    ]
     return [
         _field("publication_number", "STRING"),
-        _field("country_code", "STRING"),
-        _field("filing_date", "DATE"),
-        _field("publication_date", "DATE"),
-        _field("title_localized", "RECORD", "REPEATED", nested_fields),
-        _field("abstract_localized", "RECORD", "REPEATED", nested_fields),
+        _field("title", "STRING"),
+        _field("abstract", "STRING"),
+        _field("top_terms", "STRING", "REPEATED"),
     ]
 
 
@@ -74,34 +68,32 @@ def test_schema_validation_rejects_missing_fields():
 def test_query_uses_bound_parameters_and_fixed_public_table():
     query = _query_sql()
 
-    assert "FROM `patents-public-data.patents.publications`" in query
+    assert "FROM `patents-public-data.google_patents_research.publications`" in query
     assert "@search_terms" in query
     assert "@max_results" in query
-    assert "CROSS JOIN UNNEST(title_localized) AS item" in query
-    assert "CROSS JOIN UNNEST(abstract_localized) AS item" in query
-    assert query.count("STRPOS(LOWER(item.text), term) > 0") == 2
-    assert "WHERE title_matches > 0 OR abstract_matches > 0" in query
+    assert "CROSS JOIN UNNEST(top_terms) AS top_term" in query
+    assert "STRPOS(LOWER(COALESCE(title, '')), term) > 0" in query
+    assert "STRPOS(LOWER(COALESCE(abstract, '')), term) > 0" in query
+    assert "WHERE title_matches > 0 OR abstract_matches > 0 OR keyword_matches > 0" in query
     assert "CONTAINS_SUBSTR" not in query
-    assert "UNNEST(title_localized)" in query
-    assert "UNNEST(abstract_localized)" in query
+    assert "title_localized" not in query
+    assert "abstract_localized" not in query
 
 
-def test_patent_record_normalizes_dates_and_source_url():
+def test_patent_record_derives_country_and_source_url():
     patent = _patent_record(
         {
-            "publication_number": "US1234567A1",
+            "publication_number": "US-1234567-A1",
             "title": "Sample technology",
             "abstract": "A verified public record.",
-            "filing_date": 20200102,
-            "publication_date": 20210506,
-            "country_code": "US",
         }
     )
 
-    assert patent["filing_date"] == date(2020, 1, 2)
-    assert patent["publication_date"] == date(2021, 5, 6)
+    assert patent["filing_date"] is None
+    assert patent["publication_date"] is None
+    assert patent["country"] == "US"
     assert patent["source_reference"] == (
-        "https://patents.google.com/patent/US1234567A1/en"
+        "https://patents.google.com/patent/US-1234567-A1/en"
     )
 
 
@@ -121,12 +113,9 @@ def test_patent_search_validates_schema_and_applies_query_cap(monkeypatch):
         def result(self):
             return [
                 {
-                    "publication_number": "US1234567A1",
+                    "publication_number": "US-1234567-A1",
                     "title": "Crop disease detection",
                     "abstract": "A verified public record.",
-                    "filing_date": 20200102,
-                    "publication_date": 20210506,
-                    "country_code": "US",
                 }
             ]
 
@@ -154,10 +143,10 @@ def test_patent_search_validates_schema_and_applies_query_cap(monkeypatch):
     records = patent_service.search_patents("crop disease detection", limit=5)
 
     assert len(records) == 1
-    assert records[0]["publication_number"] == "US1234567A1"
+    assert records[0]["publication_number"] == "US-1234567-A1"
     assert calls[0] == (
         "schema",
-        "patents-public-data.patents.publications",
+        "patents-public-data.google_patents_research.publications",
     )
     query_call = calls[1]
     assert query_call[0] == "query"
