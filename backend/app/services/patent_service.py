@@ -234,6 +234,15 @@ def search_patents(query: str, limit: int = 10) -> list[dict[str, Any]]:
             "limit. Try a more specific search.",
         ) from error
     except Forbidden as error:
+        error_details = "; ".join(
+            str(detail.get("message", ""))
+            for detail in error.errors or ()
+            if isinstance(detail, dict) and detail.get("message")
+        )
+        logger.warning(
+            "BigQuery denied patent search: %s",
+            (error_details or str(error))[:1500],
+        )
         raise PatentSearchError(
             503,
             "BigQuery access was denied. Check Sandbox project access and "
