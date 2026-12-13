@@ -135,6 +135,51 @@ def patent_search(
                     "analysis_error": analysis_error,
                 },
             ).mappings().one()
+
+            for patent in patents:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO evidence_records
+                            (user_id, startup_id, report_type, report_id,
+                             evidence_type, stance, source_name, source_url,
+                             title, description, retrieved_at, publication_date,
+                             verification_status, attribution, metadata)
+                        VALUES
+                            (:user_id, :startup_id, 'patent_report', :report_id,
+                             'existing_patent', 'neutral', 'Google Public Patents',
+                             :source_url, :title, :description,
+                             CURRENT_TIMESTAMP, :publication_date,
+                             'verified_external',
+                             'Google Public Patents public publication record',
+                             CAST(:metadata AS JSONB))
+                        """
+                    ),
+                    {
+                        "user_id": user["id"],
+                        "startup_id": payload.startup_id,
+                        "report_id": row["id"],
+                        "source_url": patent.source_reference,
+                        "title": patent.title,
+                        "description": (
+                            patent.abstract[:4000]
+                            if patent.abstract
+                            else "Patent title and publication metadata retrieved."
+                        ),
+                        "publication_date": patent.publication_date,
+                        "metadata": json.dumps(
+                            {
+                                "publication_number": patent.publication_number,
+                                "country": patent.country,
+                                "filing_date": (
+                                    patent.filing_date.isoformat()
+                                    if patent.filing_date is not None
+                                    else None
+                                ),
+                            }
+                        ),
+                    },
+                )
     except IntegrityError as error:
         if payload.startup_id is not None:
             raise HTTPException(status_code=404, detail="Startup not found.") from error

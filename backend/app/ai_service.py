@@ -5,6 +5,7 @@ from groq import APIError, Groq
 from pydantic import BaseModel, ConfigDict, Field
 
 from .core.config import settings
+from .domain_registry import get_domain, get_track
 
 
 class AnalysisResult(BaseModel):
@@ -117,7 +118,13 @@ def extract_json(content: str) -> dict:
     return json.loads(content[start : end + 1] if start >= 0 and end >= 0 else content)
 
 
-def analyze_idea(idea: str) -> AnalysisResult:
+def analyze_idea(
+    idea: str,
+    domain_id: str | None = None,
+    validation_track_id: str | None = None,
+) -> AnalysisResult:
+    domain = get_domain(domain_id)
+    track = get_track(validation_track_id)
     if settings.ai_demo_mode:
         return AnalysisResult.model_validate(demo_analysis(idea))
     if not settings.groq_api_key:
@@ -125,8 +132,19 @@ def analyze_idea(idea: str) -> AnalysisResult:
             "Live AI is not configured. Set GROQ_API_KEY or explicitly enable AI_DEMO_MODE."
         )
 
-    prompt = f"""Analyze this startup idea:
+    prompt = f"""Analyze this innovation idea using the selected domain and track.
+Innovation domain: {domain.name}
+Domain context: {domain.description}
+Validation track: {track.name}
+Track purpose: {track.description}
+Evaluation criteria: {", ".join(track.evaluation_criteria)}
+Domain-specific questions to address:
+{chr(10).join(f"- {question}" for question in domain.validation_questions)}
+
+Founder idea:
 {idea}
+Do not invent evidence or present missing information as a verified fact.
+Use the domain-specific questions and the evaluation criteria in the analysis.
 Return ONLY valid JSON with keys overall_score, problem_strength, market_potential, competition, differentiation, feasibility, summary, strengths, risks, next_actions. overall_score 1-100; other scores 1-10. Arrays for strengths, risks and next_actions. Practical actions. No markdown."""
     try:
         response = Groq(api_key=settings.groq_api_key).chat.completions.create(

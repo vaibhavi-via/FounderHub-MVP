@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { API, apiFetch } from './api';
 
-export default function AuthPage({ initialError = '', onAuthenticated }) {
+export default function AuthPage({ initialError = '', initialMode = 'login', onAuthenticated }) {
   const initialResetToken = new URLSearchParams(window.location.search).get('reset_token') || '';
-  const [mode, setMode] = useState(initialResetToken ? 'reset' : 'login');
+  const routeMode = window.location.pathname === '/register' ? 'register' : initialMode;
+  const [mode, setMode] = useState(initialResetToken ? 'reset' : routeMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -196,6 +197,7 @@ export default function AuthPage({ initialError = '', onAuthenticated }) {
             ? inviteOnly ? 'Have a pilot invite? Create an account' : 'New to FounderHub? Create an account'
             : 'Already registered? Sign in'}
         </button>
+        <a className="auth-switch auth-home-link" href="/">Back to FounderBase home</a>
         <p className="auth-privacy">Your email is private and is never shown on public profiles.</p>
       </section>
     </main>
