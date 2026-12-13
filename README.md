@@ -8,6 +8,8 @@ FounderHub includes private founder workspaces, public startup discovery, member
 - `mock-data/` — seed data for local development
 - `backups/` — original ZIP archive
 
+The public website is available at `/`, `/domains`, and `/domains/<domain-id>`. Public visitors can browse domain previews without an account. Starting validation routes through the existing login/register page and preserves the chosen domain and validation track before opening `/app`. The static hosting configuration rewrites direct public-route requests to the React entry point.
+
 ## Local setup (Windows)
 
 1. Create a PostgreSQL database, then copy `backend/.env.example` to `backend/.env`. Set `DATABASE_URL` to that database. The listed CORS origins support Vite on its default port and its common fallback port, using either `localhost` or `127.0.0.1`; if Vite uses another port, add the exact frontend origin to `CORS_ORIGINS`.
@@ -72,9 +74,26 @@ Live AI calls are protected by shared pilot limits stored in the existing Postgr
 
 Password recovery requires SMTP settings in `backend/.env`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM_EMAIL`, and, when required by the mail provider, `SMTP_USERNAME` and `SMTP_PASSWORD`. Port 587 uses STARTTLS; set `SMTP_USE_SSL=true` for an SSL SMTP endpoint such as port 465. Set `FRONTEND_URL` to the app's public address. Reset links expire after 30 minutes and are single-use. The reset endpoint returns a setup message if SMTP is not configured.
 
+## Domain-specific validation
+
+FounderBase includes a configurable Innovation Domain and Validation Track foundation:
+
+- 11 innovation domains are registered in the backend and database.
+- The `Innovation Track` evaluates technical novelty, feasibility, research, prototype potential and impact.
+- The `Startup Track` evaluates the customer problem, demand, competition, business model and growth potential.
+- AI analyses receive the selected domain, track, domain-specific questions and track evaluation criteria.
+- Existing idea-analysis requests remain backward compatible: they default to Open Innovations and the Startup Track.
+- Domain and track selections are stored with startup profiles and AI analysis history.
+
+Run migration `006_domain_validation_foundation.sql` before using the new fields. The registry is in `backend/app/domain_registry.py`; the migration also stores the registries in PostgreSQL for configurable future expansion.
+
+## Evidence traceability
+
+FounderBase stores evidence as owner-scoped records with a source, evidence type, supporting/contradictory/missing classification, retrieval metadata and verification status. Patent reports also add their retrieved public patent records to the evidence repository. Use `/api/evidence/records` to list or add evidence and `/api/evidence/summary?startup_id=<id>` for a plain-language evidence summary.
+
 ## Patent Intelligence
 
-Patent Intelligence searches the public `patents-public-data.patents.publications` BigQuery table and saves owner-scoped reports in PostgreSQL. The backend checks the live table schema before running its parameterized search; each query has a hard `maximum_bytes_billed` limit of 300 GB.
+uvicorn app.main:app --reloadPatent Intelligence searches the public `patents-public-data.patents.publications` BigQuery table and saves owner-scoped reports in PostgreSQL. The backend checks the live table schema before running its parameterized search; each query has a hard `maximum_bytes_billed` limit of 300 GB.
 
 To avoid monetary charges, use a Google BigQuery Sandbox project that has **no billing account attached**. The [BigQuery Sandbox documentation](https://cloud.google.com/bigquery/docs/sandbox) says it can be used without a credit card or billing account. The public table is not partitioned or clustered; a dry run estimated about 237 GB for a full search. A search can therefore consume about 24% of BigQuery's 1 TB monthly free query quota. Do not enable billing or increase the per-query limit beyond 300 GB. Configure Google Application Default Credentials for that project, then set these values in `backend/.env`:
 

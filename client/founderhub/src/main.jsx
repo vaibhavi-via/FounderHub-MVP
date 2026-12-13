@@ -20,6 +20,7 @@ import { API, apiFetch } from './api';
 import AuthPage from './AuthPage';
 import Community from './Community';
 import PatentIntelligence from './PatentIntelligence';
+import PublicSite from './PublicSite';
 import './styles.css';
 import './feedback.css';
 
@@ -87,7 +88,9 @@ function startupFormFromRecord(record) {
     business_model: record.business_model || '',
     usp: record.usp || '',
     website: record.website || '',
-    is_public: record.is_public === true
+    is_public: record.is_public === true,
+    domain_id: record.domain_id || '',
+    validation_track_id: record.validation_track_id || 'startup-track'
   };
 }
 
@@ -105,6 +108,7 @@ const navGroups = [
     items: [
       ['AI Validation', Brain],
       ['Experiments', FlaskConical],
+      ['Evidence', Target],
       ['Patent Intelligence', Microscope]
     ]
   },
@@ -179,8 +183,15 @@ function Analysis({ a }) {
 
 function Workspace({ user, onUserChange, onLogout }) {
   const [active, setActive] = useState('Dashboard');
+  const initialRouteParams = new URLSearchParams(window.location.search);
+  const requestedDomainId = initialRouteParams.get('domain_id');
+  const requestedTrackId = initialRouteParams.get('validation_track_id');
 
   const [idea, setIdea] = useState('');
+  const [validationDomains, setValidationDomains] = useState([]);
+  const [validationTracks, setValidationTracks] = useState([]);
+  const [selectedDomainId, setSelectedDomainId] = useState(requestedDomainId || 'open-innovations');
+  const [selectedTrackId, setSelectedTrackId] = useState(requestedTrackId || 'startup-track');
 
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -223,6 +234,20 @@ function Workspace({ user, onUserChange, onLogout }) {
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrError, setOcrError] = useState('');
   const [ocrText, setOcrText] = useState('');
+  const [evidenceRecords, setEvidenceRecords] = useState([]);
+  const [evidenceLoading, setEvidenceLoading] = useState(false);
+  const [evidenceError, setEvidenceError] = useState('');
+  const [evidenceSummary, setEvidenceSummary] = useState(null);
+  const [evidenceForm, setEvidenceForm] = useState({
+    evidence_type: 'manual',
+    stance: 'neutral',
+    source_name: '',
+    source_url: '',
+    title: '',
+    description: '',
+    claim: '',
+    verification_status: 'unverified'
+  });
 
   const [startup, setStartup] = useState({
     name: '',
@@ -235,7 +260,9 @@ function Workspace({ user, onUserChange, onLogout }) {
     business_model: '',
     usp: '',
     website: '',
-    is_public: false
+    is_public: false,
+    domain_id: requestedDomainId || 'open-innovations',
+    validation_track_id: requestedTrackId || 'startup-track'
   });
 
   useEffect(() => {
@@ -283,6 +310,8 @@ function Workspace({ user, onUserChange, onLogout }) {
         if (!cancelled) {
           setAnalysisMode(data.mode);
           setAnalysisDailyLimit(data.daily_user_limit ?? null);
+          setValidationDomains(Array.isArray(data.domains) ? data.domains : []);
+          setValidationTracks(Array.isArray(data.tracks) ? data.tracks : []);
         }
       })
       .catch(error => {
@@ -300,7 +329,10 @@ function Workspace({ user, onUserChange, onLogout }) {
           setStartups(data);
           if (data.length > 0) {
             setSelectedStartupId(data[0].id);
-            setStartup(startupFormFromRecord(data[0]));
+            const initialStartup = startupFormFromRecord(data[0]);
+            setStartup(initialStartup);
+            setSelectedDomainId(requestedDomainId || initialStartup.domain_id || 'open-innovations');
+            setSelectedTrackId(requestedTrackId || initialStartup.validation_track_id || 'startup-track');
           }
         }
       } catch (error) {
@@ -329,6 +361,9 @@ function Workspace({ user, onUserChange, onLogout }) {
       setAnalysisHistoryError('');
       setOcrDocuments([]);
       setOcrError('');
+      setEvidenceRecords([]);
+      setEvidenceSummary(null);
+      setEvidenceError('');
       return undefined;
     }
 
@@ -381,6 +416,27 @@ function Workspace({ user, onUserChange, onLogout }) {
       'uploaded documents'
     );
 
+    async function loadEvidence() {
+      setEvidenceLoading(true);
+      setEvidenceError('');
+      try {
+        const recordsResponse = await apiFetch(`${API}/api/evidence/records${query}`);
+        const records = await readResponse(recordsResponse);
+        if (!Array.isArray(records)) throw new Error('The evidence service returned an unexpected response.');
+        if (!cancelled) setEvidenceRecords(records);
+        const summaryResponse = await apiFetch(
+          `${API}/api/evidence/summary?startup_id=${encodeURIComponent(selectedStartupId)}`
+        );
+        const summary = await readResponse(summaryResponse);
+        if (!cancelled) setEvidenceSummary(summary);
+      } catch (error) {
+        if (!cancelled) setEvidenceError(error.message || 'Could not load evidence.');
+      } finally {
+        if (!cancelled) setEvidenceLoading(false);
+      }
+    }
+    loadEvidence();
+
     return () => {
       cancelled = true;
     };
@@ -405,6 +461,8 @@ function Workspace({ user, onUserChange, onLogout }) {
         },
         body: JSON.stringify({
           idea: idea.trim(),
+          domain_id: selectedDomainId,
+          validation_track_id: selectedTrackId,
           ...(selectedStartupId ? { startup_id: selectedStartupId } : {})
         })
       });
@@ -502,7 +560,9 @@ function Workspace({ user, onUserChange, onLogout }) {
       business_model: '',
       usp: '',
       website: '',
-      is_public: false
+      is_public: false,
+      domain_id: 'open-innovations',
+      validation_track_id: 'startup-track'
     });
     setStartupMessage(null);
   }
@@ -618,6 +678,72 @@ function Workspace({ user, onUserChange, onLogout }) {
       setExperiments(current => current.filter(item => item.id !== experimentId));
     } catch (error) {
       setExperimentsError(error.message || 'Could not delete experiment.');
+    }
+  }
+
+  async function saveEvidence(event) {
+    event.preventDefault();
+    if (!selectedStartupId) {
+      setEvidenceError('Save or select a startup before adding evidence.');
+      return;
+    }
+    if (!evidenceForm.source_name.trim() || !evidenceForm.description.trim()) {
+      setEvidenceError('Add a source name and evidence description.');
+      return;
+    }
+
+    setEvidenceLoading(true);
+    setEvidenceError('');
+    try {
+      const response = await apiFetch(`${API}/api/evidence/records`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...evidenceForm,
+          startup_id: selectedStartupId,
+          domain_id: selectedDomainId,
+          source_url: evidenceForm.source_url.trim() || null,
+          title: evidenceForm.title.trim() || null,
+          claim: evidenceForm.claim.trim() || null
+        })
+      });
+      const created = await readResponse(response);
+      setEvidenceRecords(current => [created, ...current]);
+      setEvidenceForm({
+        evidence_type: 'manual',
+        stance: 'neutral',
+        source_name: '',
+        source_url: '',
+        title: '',
+        description: '',
+        claim: '',
+        verification_status: 'unverified'
+      });
+      const summaryResponse = await apiFetch(
+        `${API}/api/evidence/summary?startup_id=${encodeURIComponent(selectedStartupId)}`
+      );
+      setEvidenceSummary(await readResponse(summaryResponse));
+    } catch (error) {
+      setEvidenceError(error.message || 'Could not save evidence.');
+    } finally {
+      setEvidenceLoading(false);
+    }
+  }
+
+  async function deleteEvidence(recordId) {
+    setEvidenceError('');
+    try {
+      const response = await apiFetch(`${API}/api/evidence/records/${recordId}`, {
+        method: 'DELETE'
+      });
+      await readResponse(response);
+      setEvidenceRecords(current => current.filter(record => record.id !== recordId));
+      const summaryResponse = await apiFetch(
+        `${API}/api/evidence/summary?startup_id=${encodeURIComponent(selectedStartupId)}`
+      );
+      setEvidenceSummary(await readResponse(summaryResponse));
+    } catch (error) {
+      setEvidenceError(error.message || 'Could not delete evidence.');
     }
   }
 
@@ -757,7 +883,7 @@ function Workspace({ user, onUserChange, onLogout }) {
                   setExperimentMessage(null);
                   setOcrText('');
                   const selected = startups.find(item => item.id === id);
-                  setStartup(selected ? startupFormFromRecord(selected) : {
+                  const nextStartup = selected ? startupFormFromRecord(selected) : {
                     name: '',
                     tagline: '',
                     industry: '',
@@ -768,8 +894,13 @@ function Workspace({ user, onUserChange, onLogout }) {
                     business_model: '',
                     usp: '',
                     website: '',
-                    is_public: false
-                  });
+                    is_public: false,
+                    domain_id: 'open-innovations',
+                    validation_track_id: 'startup-track'
+                  };
+                  setStartup(nextStartup);
+                  setSelectedDomainId(nextStartup.domain_id || 'open-innovations');
+                  setSelectedTrackId(nextStartup.validation_track_id || 'startup-track');
                   setStartupMessage(null);
                 }}
                 disabled={startupsLoading}
@@ -839,6 +970,54 @@ function Workspace({ user, onUserChange, onLogout }) {
                     <span className="progress-detail">Your first step is to describe the problem.</span>
                   </>
                 )}
+              </div>
+            </section>
+
+            <section className="domain-validation-panel" aria-labelledby="domain-validation-heading">
+              <div className="domain-validation-copy">
+                <span className="hero-kicker"><Brain size={15} /> DOMAIN-SPECIFIC VALIDATION</span>
+                <h2 id="domain-validation-heading">Validate your idea for its real-world context.</h2>
+                <p>
+                  Choose an innovation domain and an evaluation track. FounderBase adapts the analysis to the questions and criteria that matter for your idea.
+                </p>
+                <div className="domain-validation-selections">
+                  <label>
+                    <span>Validation track</span>
+                    <select value={selectedTrackId} onChange={event => {
+                      setSelectedTrackId(event.target.value);
+                    }}>
+                      {validationTracks.map(track => (
+                        <option key={track.id} value={track.id}>{track.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div className="domain-card-grid" role="group" aria-label="Choose an innovation domain">
+                  {validationDomains.map(domain => (
+                    <button
+                      className={`domain-card${selectedDomainId === domain.id ? ' selected' : ''}`}
+                      key={domain.id}
+                      type="button"
+                      aria-pressed={selectedDomainId === domain.id}
+                      onClick={() => setSelectedDomainId(domain.id)}
+                    >
+                      <img src={`/domains/${domain.id}.jpeg`} alt="" loading="lazy" />
+                      <span>{domain.name}</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="domain-validation-context">
+                  {validationDomains.find(domain => domain.id === selectedDomainId)?.description}
+                </p>
+              </div>
+              <div className="domain-validation-action">
+                <span className="domain-validation-track">
+                  {validationTracks.find(track => track.id === selectedTrackId)?.name}
+                </span>
+                <p>{validationTracks.find(track => track.id === selectedTrackId)?.description}</p>
+                <button className="hero-primary" type="button" onClick={() => setActive('AI Validation')}>
+                  Start validation <ArrowRight size={17} />
+                </button>
               </div>
             </section>
 
@@ -913,6 +1092,7 @@ function Workspace({ user, onUserChange, onLogout }) {
               {[
                 ['AI Validation', 'Pressure-test the problem, market, and your next move.', Brain, 'Get a second perspective', 'tool-ai'],
                 ['Experiments', 'Record what you tried, what happened, and what you learned.', FlaskConical, 'Keep the learning', 'tool-experiments'],
+                ['Evidence', 'Trace supporting findings, contradictions, and missing information.', Target, 'Review evidence', 'tool-evidence'],
                 ['Patent Intelligence', 'Explore existing technical work around your idea.', Microscope, 'Explore the landscape', 'tool-patents'],
                 ['Community', 'Discover startups, share work, and ask for useful feedback.', Users, 'Find your people', 'tool-community'],
                 ['Founder Experiences', 'Learn from decisions and lessons other founders share.', BookOpen, 'Read founder lessons', 'tool-stories'],
@@ -949,6 +1129,22 @@ function Workspace({ user, onUserChange, onLogout }) {
                 <label>Short description<input placeholder="What do you help people do?" value={startup.tagline} onChange={e => setStartup({ ...startup, tagline: e.target.value })} /></label>
                 <label>Industry<input placeholder="e.g. Education, climate, food" value={startup.industry} onChange={e => setStartup({ ...startup, industry: e.target.value })} /></label>
                 <label>Current stage<select value={startup.stage} onChange={e => setStartup({ ...startup, stage: e.target.value })}>{['Idea', 'Validation', 'MVP', 'Early Users', 'Growth'].map(stage => <option key={stage} value={stage}>{stage}</option>)}</select></label>
+                <label>Innovation domain
+                  <select value={startup.domain_id || 'open-innovations'} onChange={e => {
+                    setStartup({ ...startup, domain_id: e.target.value });
+                    setSelectedDomainId(e.target.value);
+                  }}>
+                    {validationDomains.map(domain => <option key={domain.id} value={domain.id}>{domain.name}</option>)}
+                  </select>
+                </label>
+                <label>Validation track
+                  <select value={startup.validation_track_id || 'startup-track'} onChange={e => {
+                    setStartup({ ...startup, validation_track_id: e.target.value });
+                    setSelectedTrackId(e.target.value);
+                  }}>
+                    {validationTracks.map(track => <option key={track.id} value={track.id}>{track.name}</option>)}
+                  </select>
+                </label>
                 <label className="profile-field-wide">Problem you want to solve<textarea placeholder="Who has this problem, and what makes it difficult for them?" value={startup.problem} onChange={e => setStartup({ ...startup, problem: e.target.value })} /></label>
                 <label className="profile-field-wide">Your current solution idea<textarea placeholder="How might you make this problem easier to solve?" value={startup.solution} onChange={e => setStartup({ ...startup, solution: e.target.value })} /></label>
                 <label>Who is this for?<input placeholder="Describe your first likely customer" value={startup.target_customer} onChange={e => setStartup({ ...startup, target_customer: e.target.value })} /></label>
@@ -997,6 +1193,18 @@ function Workspace({ user, onUserChange, onLogout }) {
             {analysisMode === 'live' && analysisDailyLimit && (
               <p className="field-hint">Pilot limit: up to {analysisDailyLimit} live AI analyses per account every 24 hours.</p>
             )}
+            <div className="profile-form-grid">
+              <label>Innovation domain
+                <select value={selectedDomainId} onChange={e => setSelectedDomainId(e.target.value)}>
+                  {validationDomains.map(domain => <option key={domain.id} value={domain.id}>{domain.name}</option>)}
+                </select>
+              </label>
+              <label>Validation track
+                <select value={selectedTrackId} onChange={e => setSelectedTrackId(e.target.value)}>
+                  {validationTracks.map(track => <option key={track.id} value={track.id}>{track.name}</option>)}
+                </select>
+              </label>
+            </div>
             <label className="field-label" htmlFor="validation-idea">What problem are you exploring?</label>
             <textarea
               id="validation-idea"
@@ -1052,6 +1260,77 @@ function Workspace({ user, onUserChange, onLogout }) {
               </button>
             ))}
 
+          </Card>
+        )}
+
+        {active === 'Evidence' && (
+          <Card title="Evidence and traceability" icon={<Target />}>
+            <section className="feature-intro">
+              <span className="eyebrow">VALIDATION LAB · EVIDENCE</span>
+              <h2>Separate verified findings from assumptions and feedback.</h2>
+              <p>Add sources you can trace, and classify whether they support or challenge the idea.</p>
+            </section>
+
+            {evidenceSummary && (
+              <p className="demo-notice">Confidence: <b>{evidenceSummary.confidence}</b></p>
+            )}
+            {evidenceError && <p className="feedback error" role="alert">{evidenceError}</p>}
+
+            <form onSubmit={saveEvidence}>
+              <div className="profile-form-grid">
+                <label>Evidence type
+                  <select value={evidenceForm.evidence_type} onChange={e => setEvidenceForm({ ...evidenceForm, evidence_type: e.target.value })}>
+                    {['scientific_research','existing_patent','government_dataset','customer_survey','experiment','ai_hypothesis','manual'].map(type => (
+                      <option key={type} value={type}>{type.replaceAll('_', ' ')}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>Classification
+                  <select value={evidenceForm.stance} onChange={e => setEvidenceForm({ ...evidenceForm, stance: e.target.value })}>
+                    {['supporting','contradictory','missing','neutral'].map(stance => <option key={stance} value={stance}>{stance}</option>)}
+                  </select>
+                </label>
+                <label>Verification
+                  <select value={evidenceForm.verification_status} onChange={e => setEvidenceForm({ ...evidenceForm, verification_status: e.target.value })}>
+                    {['verified_external','user_provided','customer_feedback','experiment_result','ai_generated','unverified'].map(status => (
+                      <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>Source name
+                  <input value={evidenceForm.source_name} onChange={e => setEvidenceForm({ ...evidenceForm, source_name: e.target.value })} placeholder="Research database, survey, or report" />
+                </label>
+                <label className="profile-field-wide">Source URL
+                  <input type="url" value={evidenceForm.source_url} onChange={e => setEvidenceForm({ ...evidenceForm, source_url: e.target.value })} placeholder="https://" />
+                </label>
+                <label>Evidence title
+                  <input value={evidenceForm.title} onChange={e => setEvidenceForm({ ...evidenceForm, title: e.target.value })} />
+                </label>
+                <label>Claim or question
+                  <input value={evidenceForm.claim} onChange={e => setEvidenceForm({ ...evidenceForm, claim: e.target.value })} />
+                </label>
+                <label className="profile-field-wide">Description
+                  <textarea value={evidenceForm.description} onChange={e => setEvidenceForm({ ...evidenceForm, description: e.target.value })} placeholder="Describe what was found and how it relates to the idea." />
+                </label>
+              </div>
+              <button className="primary" type="submit" disabled={evidenceLoading || !selectedStartupId}>
+                {evidenceLoading ? 'Saving evidence...' : 'Add evidence'}
+              </button>
+            </form>
+
+            <h3 className="subsection-title">Evidence records</h3>
+            {evidenceLoading && <p role="status">Loading evidence...</p>}
+            {!evidenceLoading && evidenceRecords.length === 0 && <p>No evidence records have been added yet.</p>}
+            {evidenceRecords.map(record => (
+              <article className="experience" key={record.id}>
+                <span className="tag">{record.evidence_type.replaceAll('_', ' ')}</span>
+                <h3>{record.title || record.source_name}</h3>
+                <p>{record.description}</p>
+                <p><b>{record.stance}</b> · {record.verification_status.replaceAll('_', ' ')}</p>
+                {record.source_url && <a href={record.source_url} target="_blank" rel="noreferrer">Open source</a>}
+                <button className="secondary" type="button" onClick={() => deleteEvidence(record.id)}>Delete</button>
+              </article>
+            ))}
           </Card>
         )}
 
@@ -1373,6 +1652,49 @@ function App() {
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [sessionError, setSessionError] = useState('');
+  const [route, setRoute] = useState(
+    () => `${window.location.pathname}${window.location.search}${window.location.hash}`
+  );
+
+  function navigate(path, replace = false) {
+    if (replace) {
+      window.history.replaceState({}, '', path);
+    } else {
+      window.history.pushState({}, '', path);
+    }
+    setRoute(`${window.location.pathname}${window.location.search}${window.location.hash}`);
+  }
+
+  function authenticatedReturnPath(currentRoute = route) {
+    const currentUrl = new URL(currentRoute, window.location.origin);
+    const requestedPath = currentUrl.searchParams.get('next');
+    const fallbackPath = currentUrl.pathname === '/app'
+      ? `${currentUrl.pathname}${currentUrl.search}`
+      : '/app';
+    const candidate = requestedPath || fallbackPath;
+    try {
+      const target = new URL(candidate, window.location.origin);
+      if (target.origin === window.location.origin && target.pathname === '/app') {
+        return `${target.pathname}${target.search}`;
+      }
+    } catch {
+      return '/app';
+    }
+    return '/app';
+  }
+
+  function handleAuthenticated(account) {
+    setUser(account);
+    navigate(authenticatedReturnPath(), true);
+  }
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setRoute(`${window.location.pathname}${window.location.search}${window.location.hash}`);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1400,17 +1722,51 @@ function App() {
     return () => { cancelled = true; };
   }, []);
 
+  const currentUrl = new URL(route, window.location.origin);
+  const pathname = currentUrl.pathname.replace(/\/+$/, '') || '/';
+  const resetRequested = currentUrl.searchParams.has('reset_token');
+  const isAuthRoute = ['/login', '/register'].includes(pathname) || resetRequested;
+  const isPublicRoute = !resetRequested
+    && (pathname === '/' || pathname === '/domains' || pathname.startsWith('/domains/'));
+
+  useEffect(() => {
+    if (user && isAuthRoute) {
+      navigate(authenticatedReturnPath(route), true);
+    }
+  }, [user, isAuthRoute, route]);
+
+  useEffect(() => {
+    if (!checkingSession && !user && !isPublicRoute && !isAuthRoute) {
+      const intendedPath = `${pathname}${currentUrl.search}`;
+      navigate(`/login?next=${encodeURIComponent(intendedPath)}`, true);
+    }
+  }, [checkingSession, user, isPublicRoute, isAuthRoute, pathname, currentUrl.search]);
+
   function signOut() {
     window.sessionStorage.removeItem('founderhub_access_token');
     setUser(null);
     setSessionError('');
+    navigate('/login', true);
   }
 
-  if (checkingSession) {
+  if (isPublicRoute) {
+    return <PublicSite path={route} user={user} onNavigate={navigate} />;
+  }
+  if (checkingSession && !user) {
     return <main className="auth-page"><p role="status">Checking your session...</p></main>;
   }
+  if (isAuthRoute && !user) {
+    const initialMode = pathname === '/register' ? 'register' : 'login';
+    return (
+      <AuthPage
+        initialError={sessionError}
+        initialMode={initialMode}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
   if (!user) {
-    return <AuthPage initialError={sessionError} onAuthenticated={setUser} />;
+    return <main className="auth-page"><p role="status">Taking you to sign in...</p></main>;
   }
   return <Workspace user={user} onUserChange={setUser} onLogout={signOut} />;
 }

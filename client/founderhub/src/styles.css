@@ -194,6 +194,25 @@ input[type="checkbox"] { width: auto; min-height: 0; margin: 3px 0 0; accent-col
 .progress-track i { display: block; height: 100%; border-radius: inherit; background: var(--lime); }
 .progress-detail { color: #d3e2dc; font-size: 10px; line-height: 1.5; }
 
+.domain-validation-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, .42fr); gap: 25px; max-width: 1380px; margin: 0 auto 28px; padding: clamp(20px, 3vw, 30px); border: 1px solid #d5e0d1; border-radius: 16px; background: linear-gradient(115deg, #edf3e9 0%, #f8f8f0 70%); box-shadow: 0 10px 28px rgba(27,53,45,.045); }
+.domain-validation-copy .hero-kicker { color: #477363; }
+.domain-validation-copy h2 { margin: 9px 0 7px; color: var(--ink); font-family: Georgia, "Times New Roman", serif; font-size: clamp(22px, 2.8vw, 31px); font-weight: 500; letter-spacing: -.6px; }
+.domain-validation-copy > p { max-width: 720px; margin: 0; color: #61736a; font-size: 11px; line-height: 1.65; }
+.domain-validation-selections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 360px; margin-top: 17px; }
+.domain-validation-selections label { display: grid; gap: 5px; color: #52635c; font-size: 10px; font-weight: 750; }
+.domain-validation-selections select { min-height: 39px; }
+.domain-card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin-top: 15px; }
+.domain-card { display: grid; grid-template-rows: 76px minmax(30px, auto); gap: 7px; min-width: 0; padding: 6px; overflow: hidden; border: 1px solid #dce5d8; border-radius: 10px; background: rgba(255,255,255,.82); color: var(--ink); text-align: left; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+.domain-card:hover { transform: translateY(-2px); border-color: #9ab6a2; box-shadow: 0 7px 16px rgba(27,53,45,.1); }
+.domain-card.selected { border-color: var(--forest); box-shadow: 0 0 0 2px var(--forest), 0 7px 16px rgba(27,53,45,.1); }
+.domain-card img { width: 100%; height: 76px; object-fit: cover; border-radius: 6px; background: #e7ece3; }
+.domain-card span { align-self: center; padding: 0 3px 2px; font-size: 9px; font-weight: 750; line-height: 1.25; }
+.domain-validation-copy .domain-validation-context { margin-top: 10px; font-size: 9px; }
+.domain-validation-action { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 18px; border-radius: 12px; background: var(--forest); color: #fff; }
+.domain-validation-track { color: var(--lime); font-size: 9px; font-weight: 850; letter-spacing: 1.15px; text-transform: uppercase; }
+.domain-validation-action p { margin: 8px 0 17px; color: #d3e2dc; font-size: 10px; line-height: 1.6; }
+.domain-validation-action .hero-primary { margin-top: auto; }
+
 .journey-loop { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 1380px; margin: 0 auto 37px; padding: 12px 8px; border: 1px solid #e4e5da; border-radius: 13px; background: rgba(255,254,250,.8); }
 .loop-step { position: relative; display: flex; min-width: 0; align-items: center; gap: 10px; padding: 8px 13px; border: 0; background: transparent; color: var(--ink); text-align: left; }
 .loop-step > svg { flex: 0 0 auto; color: #588575; }
@@ -340,6 +359,9 @@ input[type="checkbox"] { width: auto; min-height: 0; margin: 3px 0 0; accent-col
   .app main > header { align-items: flex-start; }
   .journey-hero { grid-template-columns: minmax(0, 1fr) 175px; gap: 16px; }
   .hero-progress { min-height: 150px; }
+  .domain-validation-panel { grid-template-columns: 1fr; gap: 15px; }
+  .domain-validation-action { min-height: 150px; }
+  .domain-card-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 620px) {
   .app > aside { padding: 7px 6px; }
@@ -361,6 +383,11 @@ input[type="checkbox"] { width: auto; min-height: 0; margin: 3px 0 0; accent-col
   .hero-progress > strong { grid-row: span 2; font-size: 40px; }
   .hero-progress > svg { grid-row: span 2; margin: 0; }
   .progress-track, .progress-detail { grid-column: 2; }
+  .domain-validation-panel { padding: 19px; }
+  .domain-validation-selections { grid-template-columns: 1fr; gap: 9px; }
+  .domain-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .domain-card { grid-template-rows: 100px minmax(28px, auto); }
+  .domain-card img { height: 100px; }
   .journey-loop { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin-bottom: 27px; padding: 7px; }
   .loop-step { gap: 7px; padding: 8px 5px; }
   .loop-step > span:not(.loop-number):not(.loop-connector) { font-size: 9px; }

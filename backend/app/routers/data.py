@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from ..auth import require_current_user
 from ..db import engine
+from ..domain_registry import get_domain, get_track
 
 router = APIRouter()
 
@@ -107,6 +108,8 @@ class StartupIn(BaseModel):
     usp: str | None = Field(default=None, max_length=5000)
     website: str | None = Field(default=None, max_length=500)
     is_public: bool = False
+    domain_id: str | None = None
+    validation_track_id: str | None = None
 
     @field_validator("name", "stage")
     @classmethod
@@ -138,6 +141,22 @@ class StartupIn(BaseModel):
             raise ValueError("Website must be a valid HTTP or HTTPS URL.")
         return value
 
+    @field_validator("domain_id")
+    @classmethod
+    def validate_domain(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        get_domain(value)
+        return value
+
+    @field_validator("validation_track_id")
+    @classmethod
+    def validate_track(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        get_track(value)
+        return value
+
 
 class StartupUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -153,6 +172,8 @@ class StartupUpdate(BaseModel):
     usp: str | None = Field(default=None, max_length=5000)
     website: str | None = Field(default=None, max_length=500)
     is_public: bool | None = None
+    domain_id: str | None = None
+    validation_track_id: str | None = None
 
     @field_validator("name", "stage")
     @classmethod
@@ -193,6 +214,22 @@ class StartupUpdate(BaseModel):
         parsed = urlsplit(value)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             raise ValueError("Website must be a valid HTTP or HTTPS URL.")
+        return value
+
+    @field_validator("domain_id")
+    @classmethod
+    def validate_domain(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        get_domain(value)
+        return value
+
+    @field_validator("validation_track_id")
+    @classmethod
+    def validate_track(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        get_track(value)
         return value
 
     @field_validator("is_public", mode="before")

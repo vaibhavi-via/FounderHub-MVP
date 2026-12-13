@@ -7,6 +7,7 @@ from .routers.ai import router as ai_router
 from .routers.data import router as data_router
 from .routers.ocr import router as ocr_router
 from .routers.patent import router as patent_router
+from .routers.evidence import router as evidence_router
 
 app = FastAPI(title="FounderHub API", version="1.0.0")
 app.add_middleware(
@@ -34,6 +35,7 @@ app.include_router(ai_router, prefix="/api/ai", tags=["AI"])
 app.include_router(data_router, prefix="/api", tags=["FounderHub"])
 app.include_router(ocr_router, prefix="/api/ocr", tags=["OCR"])
 app.include_router(patent_router, prefix="/api/patents", tags=["Patent Intelligence"])
+app.include_router(evidence_router, prefix="/api/evidence", tags=["Evidence"])
 
 
 @app.get("/")
